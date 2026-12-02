@@ -55,5 +55,10 @@ def test_render_as_job_reports_progress(workdir):
 @pytest.mark.parametrize("name", list(render.PRESETS))
 def test_canvas_sizes_are_even_and_fit(workdir, name):
     p = Project.create(["raw/take1.mp4"])
-    w, h = render.canvas_size(p, render.PRESETS[name])
-    assert w % 2 == 0 and h % 2 == 0 and w <= 640 and h <= 360
+    preset = render.PRESETS[name]
+    w, h = render.canvas_size(p, preset)
+    assert w % 2 == 0 and h % 2 == 0
+    if preset.aspect == "source":
+        assert w <= 640 and h <= 360  # never upscaled
+    else:
+        assert (w, h) == preset.size  # platform shapes have a fixed size
