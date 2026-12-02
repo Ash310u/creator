@@ -182,7 +182,7 @@ Sampling is by **time, not frame count**, so 30 fps, 60 fps and variable-frame-r
 
 | Phase | Build | Done when |
 |---|---|---|
-| **1. Base** | Plugin skeleton, local tool server, `setup_check`, projects, edit recipe and versions, `analyze`, basic cuts, `render` | A raw clip is trimmed by transcript and rendered. Undo works. The source is unchanged. |
+| **1. Base** ✅ done 2 Dec 2026 | Plugin skeleton, local tool server, `setup_check`, projects, edit recipe and versions, `analyze`, basic cuts, `render` | A raw clip is trimmed by transcript and rendered. Undo works. The source is unchanged. |
 | **2. Editing toolkit** | All operations for tools 6–9, 11 and 12; `list_options`; mood and caption presets; `check`; timeline export | Done-when items 3–6 and 8 pass. Every operation is listed with ranges and defaults. |
 | **3. Style** | `style_analyze` and `style_apply` (tool 10); HyperFrames titles | Done-when item 7 passes on 3 reference videos |
 | **4. Packaging** | One-step install, dependency checks, docs, example requests, tests | A fresh machine installs the plugin and completes done-when item 6 |
