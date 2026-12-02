@@ -10,6 +10,9 @@ dependencies = [
     "pillow>=10",
     "scenedetect[opencv-headless]>=0.6.4",
     "faster-whisper>=1.1",
+    "opentimelineio>=0.17",
+    "otio-fcpx-xml-adapter>=1.0",
+    "otio-fcp-adapter>=1.0",
 ]
 
 [project.scripts]
