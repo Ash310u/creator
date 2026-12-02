@@ -229,3 +229,15 @@ def test_until_falls_back_to_last_kept_moment(assets):
     add(p, "cut", ranges=[[5.0, 6.0]], snap_to_words=False)
     tl = timeline.compile_version(p)
     assert abs(tl.map_source_until("A", 5.5) - 5.0) < 0.04
+
+
+def test_anchor_trimmed_by_pause_removal_still_shows(assets):
+    """A B-roll attached exactly at a moment that pause removal trims still appears, from the next kept frame."""
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "broll", path="green.mp4", source="A", at=2.05, until=3.9, fade=0)
+    add(p, "remove_silence", threshold_db=-40, padding=0.1)  # removes ~2.1-3.4
+    tl = timeline.compile_version(p)
+    assert tl.map_source("A", 2.05) is not None or tl.map_source_from("A", 2.05, 3.9) is not None
+    out = render.render(p, "preview", encoder="cpu").path
+    t = tl.map_source_from("A", 2.05, 3.9) + 0.2
+    assert grab(out, t)[100:260, 100:540].mean(axis=(0, 1))[1] > 200

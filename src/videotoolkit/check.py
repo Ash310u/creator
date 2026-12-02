@@ -69,6 +69,9 @@ def check_edit(project: Project, version: int | None = None, preset: str | None 
                                                 f"{safe:.0%} so app buttons don't cover them (or leave margin empty for automatic)."))
         if p.vertical:
             for t in tl.effects.get("text", []):
+                window = t["until"] if t.get("until") is not None else (t.get("at") or 0) + t["duration"]
+                if t.get("at") is not None and tl.map_source_from(t["source"], t["at"], window) is None:
+                    continue  # its moment was cut, so it isn't shown
                 if t["position"] in ("bottom", "bottom_left", "bottom_right", "lower_third"):
                     found.append(Finding("note", f"Text '{t['text'][:30]}' is near the bottom; on vertical video app buttons may cover it."))
         if p.max_duration and tl.duration > p.max_duration:

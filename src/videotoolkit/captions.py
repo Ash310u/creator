@@ -207,7 +207,8 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
     }
     for n, t in enumerate(texts):
         if t.get("at") is not None:
-            start = tl.map_source(t["source"], t["at"])
+            window = t["until"] if t.get("until") is not None else t["at"] + t["duration"]
+            start = tl.map_source_from(t["source"], t["at"], window)
             if start is None:
                 warnings.append(f"Text '{t['text'][:30]}' is attached to {t['source']} {t['at']:.2f}s, which was cut, so it isn't shown.")
                 continue
