@@ -44,7 +44,7 @@ class MediaInfo(BaseModel):
         if self.has_video and self.display_size:
             w, h = self.display_size
             fps = float(self.fps_fraction)
-            parts.append(f"{w}x{h} @ {fps:.3g} fps" + (" (variable)" if self.variable_frame_rate else ""))
+            parts.append(f"{w}x{h} @ {fps:.4g} fps" + (" (variable)" if self.variable_frame_rate else ""))
         if self.has_audio:
             parts.append(f"audio {self.sample_rate} Hz x{self.channels}")
         else:

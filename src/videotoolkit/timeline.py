@@ -41,7 +41,7 @@ class Timeline:
         return sum(s.duration for s in self.segments)
 
     def summary(self) -> str:
-        return f"{len(self.segments)} segment(s), {self.duration:.2f}s at {float(self.fps):.3g} fps"
+        return f"{len(self.segments)} segment(s), {self.duration:.2f}s at {float(self.fps):.4g} fps"
 
 
 def output_fps(project: Project) -> Fraction:
