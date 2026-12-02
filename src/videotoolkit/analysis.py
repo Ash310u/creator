@@ -126,6 +126,8 @@ def shots(project: Project, sid: str, sensitivity: float = 3.0, min_shot: float 
 
 # ---- transcript -------------------------------------------------------------
 
+_GPU_FAILED = False  # set after the GPU fails once, so later runs go straight to the CPU
+
 TRANSCRIBE_MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 
 
@@ -149,18 +151,24 @@ def _run_whisper(model: str, path: str, language: str | None, duration: float, p
     """Transcribe on the GPU if possible, otherwise on the CPU."""
     from faster_whisper import WhisperModel
 
+    global _GPU_FAILED
     audio = _decode_audio_16k(path)
-    attempts = [("cuda", "float16"), ("cpu", "int8")]
+    attempts = [("cpu", "int8")] if _GPU_FAILED else [("cuda", "float16"), ("cpu", "int8")]
     for device, compute_type in attempts:
         try:
             whisper = WhisperModel(model, device=device, compute_type=compute_type)
             segs, info = whisper.transcribe(audio, language=language, word_timestamps=True, vad_filter=True)
             return list(_with_progress(segs, duration, progress)), info, device
         except Exception:
-            # No usable GPU, or CUDA libraries missing at run time: try the CPU.
+            # No usable GPU, or CUDA libraries missing at run time: use the CPU from now on.
             if device == "cpu":
                 raise
+            _GPU_FAILED = True
     raise AssertionError("unreachable")
+
+
+def gpu_transcription_failed() -> bool:
+    return _GPU_FAILED
 
 
 def transcript(

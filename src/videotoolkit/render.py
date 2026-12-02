@@ -195,7 +195,11 @@ def render(
     with tempfile.TemporaryDirectory(prefix="vtk-") as tmp:
         script = Path(tmp) / "graph.txt"
         args = build_command(project, tl, preset, enc, out, script)
-        ffmpeg.run_with_progress(args, tl.duration, progress)
+        try:
+            ffmpeg.run_with_progress(args, tl.duration, progress)
+        except BaseException:
+            out.unlink(missing_ok=True)  # never leave a half-written render behind
+            raise
 
     info = media.inspect(out)
     warnings = list(tl.warnings) + sync_warnings(out, tl.fps)
