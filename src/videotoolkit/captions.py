@@ -1,0 +1,185 @@
+"""Build an ASS subtitle file for captions and on-screen text.
+
+Caption words come from the transcript in source time and are mapped through
+the timeline, so captions follow every cut, speed change and transition.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from functools import cache
+from typing import Any
+
+from . import analysis
+from .project import Project
+from .timeline import Timeline
+
+
+@dataclass
+class Line:
+    start: float
+    end: float
+    words: list[tuple[str, float, float]]  # (word, out_start, out_end)
+
+
+@cache
+def default_font() -> str:
+    try:
+        out = subprocess.run(["fc-match", "-f", "%{family[0]}", "sans:bold"], capture_output=True, text=True, timeout=5).stdout
+        if out.strip():
+            return out.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "Arial"
+
+
+def safe_margin(position: str, canvas: tuple[int, int]) -> float:
+    """Default distance from the edge, clear of the buttons and labels social apps draw on vertical video."""
+    w, h = canvas
+    vertical = h > w * 1.2
+    if position == "bottom":
+        return 0.24 if vertical else 0.08
+    if position == "top":
+        return 0.14 if vertical else 0.06
+    return 0.0
+
+
+def _ass_color(hex_color: str, alpha: float = 1.0) -> str:
+    r, g, b = hex_color[1:3], hex_color[3:5], hex_color[5:7]
+    a = round((1 - alpha) * 255)
+    return f"&H{a:02X}{b}{g}{r}".upper()
+
+
+def _escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", "\\N")
+
+
+def _time(t: float) -> str:
+    t = max(0.0, t)
+    cs = int(round(t * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def caption_lines(project: Project, tl: Timeline, p: dict[str, Any]) -> list[Line]:
+    """Group the words that survive the edit into caption lines, in output time."""
+    sids = list(project.data.sources) if p["source"] == "all" else [p["source"]]
+    words: list[tuple[str, float, float]] = []
+    for sid in sids:
+        for text, ws, we in analysis.words(project, sid):
+            a, b = tl.map_source(sid, ws), tl.map_source(sid, max(ws, we - 0.01))
+            if a is None or b is None or b < a:
+                continue  # the word (or part of it) was cut
+            words.append((text, a, max(b, a + 0.05)))
+    words.sort(key=lambda w: w[1])
+
+    per = p["words_per_line"] * p["lines"]
+    lines: list[Line] = []
+    current: list[tuple[str, float, float]] = []
+    for w in words:
+        gap = w[1] - current[-1][2] if current else 0
+        if current and (len(current) >= per or gap > p["max_gap"] or current[-1][0][-1:] in ".?!"):
+            lines.append(Line(current[0][1], current[-1][2], current))
+            current = []
+        current.append(w)
+    if current:
+        lines.append(Line(current[0][1], current[-1][2], current))
+    # Keep each caption up until the next one starts, if the gap is short.
+    for a, b in zip(lines, lines[1:], strict=False):
+        if b.start - a.end < p["max_gap"]:
+            a.end = b.start
+    return lines
+
+
+def _wrap(words: list[str], per_line: int) -> str:
+    rows = [" ".join(words[i:i + per_line]) for i in range(0, len(words), per_line)]
+    return "\\N".join(rows)
+
+
+def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str | None, list[str]]:
+    """Return (ASS text or None if there is nothing to draw, warnings)."""
+    caps = tl.effects.get("captions")
+    texts = tl.effects.get("text", [])
+    if not caps and not texts:
+        return None, []
+    w, h = canvas
+    warnings: list[str] = []
+    styles: list[str] = []
+    events: list[str] = []
+    font = default_font()
+
+    if caps:
+        p = caps
+        fs = round(p["font_size"] * h)
+        outline = round(p["outline"] * fs, 1)
+        align = {"bottom": 2, "middle": 5, "top": 8}[p["position"]]
+        margin = p["margin"] if p["margin"] is not None else safe_margin(p["position"], canvas)
+        border_style, back = (3, _ass_color("#000000", p["box_opacity"])) if p["box"] else (1, _ass_color("#000000", 0.5))
+        styles.append(
+            f"Style: Caption,{p['font'] or font},{fs},{_ass_color(p['color'])},{_ass_color(p['color'])},"
+            f"{_ass_color(p['outline_color'])},{back},-1,0,0,0,100,100,0,0,{border_style},"
+            f"{outline if not p['box'] else max(4, fs // 6)},0,{align},{round(w * 0.06)},{round(w * 0.06)},{round(margin * h)},1"
+        )
+        lines = caption_lines(project, tl, p)
+        if not lines:
+            warnings.append("Captions are on, but there is no transcript (or every word was cut). Run analyze with transcript.")
+        for line in lines:
+            shown = [x[0].upper() if p["uppercase"] else x[0] for x in line.words]
+            if p["highlight_color"]:
+                hl = _ass_color(p["highlight_color"])
+                for i, (_, ws, we) in enumerate(line.words):
+                    end = line.words[i + 1][1] if i + 1 < len(line.words) else line.end
+                    parts = [(f"{{\\c{hl}}}{_escape(x)}{{\\r}}" if j == i else _escape(x)) for j, x in enumerate(shown)]
+                    events.append(f"Dialogue: 0,{_time(ws)},{_time(end)},Caption,,0,0,0,,{_wrap(parts, p['words_per_line'])}")
+            else:
+                events.append(f"Dialogue: 0,{_time(line.start)},{_time(line.end)},Caption,,0,0,0,,"
+                              f"{_wrap([_escape(x) for x in shown], p['words_per_line'])}")
+
+    positions = {  # alignment (numpad layout), horizontal margin fraction, vertical margin fraction
+        "center": (5, 0.05, 0.0), "top": (8, 0.05, 0.08), "bottom": (2, 0.05, 0.1),
+        "lower_third": (1, 0.06, 0.2), "top_left": (7, 0.04, 0.05), "top_right": (9, 0.04, 0.05),
+        "bottom_left": (1, 0.04, 0.06), "bottom_right": (3, 0.04, 0.06),
+    }
+    for n, t in enumerate(texts):
+        if t["start"] >= tl.duration:
+            warnings.append(f"Text '{t['text'][:30]}' starts after the video ends ({tl.duration:.1f}s), so it won't show.")
+            continue
+        align, mx, my = positions[t["position"]]
+        fs = round(t["font_size"] * h)
+        border_style = 3 if t["box"] else 1
+        back = _ass_color(t["box_color"], t["box_opacity"])
+        styles.append(
+            f"Style: Text{n},{t['font'] or font},{fs},{_ass_color(t['color'])},{_ass_color(t['color'])},"
+            f"&H00000000,{back},-1,0,0,0,100,100,0,0,{border_style},"
+            f"{max(4, fs // 6) if t['box'] else round(t['outline'] * fs, 1)},0,{align},{round(mx * w)},{round(mx * w)},{round(my * h)},1"
+        )
+        fade = round(t["fade"] * 1000)
+        end = min(t["start"] + t["duration"], tl.duration)
+        events.append(f"Dialogue: 1,{_time(t['start'])},{_time(end)},Text{n},,0,0,0,,{{\\fad({fade},{fade})}}{_escape(t['text'])}")
+
+    header = (
+        "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\nScaledBorderAndShadow: yes\n"
+        f"PlayResX: {w}\nPlayResY: {h}\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+        "MarginR, MarginV, Encoding\n"
+    )
+    body = "\n".join(styles) + "\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    return header + body + "\n".join(events) + "\n", warnings
+
+
+def srt(project: Project, tl: Timeline, p: dict[str, Any]) -> str:
+    """Captions as an SRT file, for uploading to YouTube or importing into an editor."""
+    out = []
+    for n, line in enumerate(caption_lines(project, tl, p), start=1):
+        def ts(t: float) -> str:
+            ms = int(round(max(0.0, t) * 1000))
+            h, ms = divmod(ms, 3600000)
+            m, ms = divmod(ms, 60000)
+            s, ms = divmod(ms, 1000)
+            return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+        out.append(f"{n}\n{ts(line.start)} --> {ts(line.end)}\n{' '.join(w[0] for w in line.words)}\n")
+    return "\n".join(out)

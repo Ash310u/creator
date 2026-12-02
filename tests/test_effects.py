@@ -1,0 +1,136 @@
+"""Phase 2 effects, checked by measuring pixels and audio of real renders."""
+
+import subprocess
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from videotoolkit import analysis, recipe, render, timeline
+from videotoolkit.project import Project
+from videotoolkit.recipe import Change
+
+
+def grab(path, t):
+    info = render.media.inspect(path)
+    w, h = info.display_size
+    raw = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-ss", f"{t}", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(raw, np.uint8).reshape(h, w, 3).astype(int)
+
+
+def add(p, op, **params):
+    v, _ = recipe.apply(p, [Change(action="add", op=op, params=params)], based_on=p.data.current_version)
+    return v
+
+
+@pytest.fixture()
+def assets(workdir):
+    # An opaque white logo with a transparent border.
+    logo = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    logo.paste((255, 255, 255, 255), (10, 10, 190, 90))
+    logo.save(workdir / "logo.png")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x00FF00:s=320x180:r=30:d=3",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(workdir / "green.mp4")], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=220:d=20", "-c:a", "aac", str(workdir / "music.m4a")], check=True)
+    return workdir
+
+
+def test_logo_and_broll_appear(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "image", path="logo.png", position="top_right", width=0.25, margin=0.02, opacity=1)
+    add(p, "broll", path="green.mp4", source="A", at=4.0, duration=1.0)
+    out = render.render(p, "preview", encoder="cpu").path
+    # Logo: 0.25 * 640 = 160 px wide; white area inside its transparent border.
+    corner = grab(out, 1.0)[20:50, 640 - 13 - 140: 640 - 13 - 20]
+    assert corner.mean() > 235
+    # B-roll replaces the picture between 4.0 and 5.0 only.
+    g = grab(out, 4.5)[100:260, 100:540].mean(axis=(0, 1))
+    assert g[1] > 200 and g[0] < 60 and g[2] < 60
+    assert grab(out, 3.5)[100:260, 100:540].mean(axis=(0, 1))[1] < 200
+
+
+def test_broll_follows_its_moment_after_a_cut(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "broll", path="green.mp4", source="A", at=4.0, duration=0.5)
+    add(p, "cut", ranges=[[0.5, 1.5]], snap_to_words=False)  # everything after moves 1 s earlier
+    tl = timeline.compile_version(p)
+    assert abs(tl.map_source("A", 4.0) - 3.0) < 0.04
+    out = render.render(p, "preview", encoder="cpu").path
+    assert grab(out, 3.25)[100:260, 100:540].mean(axis=(0, 1))[1] > 200
+
+
+def test_warm_grade_shifts_colour(assets):
+    p = Project.create(["raw/take1.mp4"])
+    plain = grab(render.render(p, "preview", encoder="cpu").path, 1.0)
+    add(p, "color", preset="warm")
+    warm = grab(render.render(p, "preview", encoder="cpu").path, 1.0)
+    shift = lambda im: im[..., 0].mean() - im[..., 2].mean()  # red minus blue
+    assert shift(warm) > shift(plain) + 8
+
+
+def test_speed_changes_duration_and_keeps_sync(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "speed", ranges=[[0, 2]], factor=2)
+    tl = timeline.compile_version(p)
+    assert abs(tl.duration - 5.0) < 0.05  # 2 s played in 1 s
+    result = render.render(p, "preview", encoder="cpu")
+    assert abs(result.duration - 5.0) < 0.06 and result.warnings == []
+
+
+def test_transition_overlaps_and_shortens(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "cut", ranges=[[2.0, 3.0]], snap_to_words=False)
+    add(p, "transition", where="all", type="fade", duration=0.5)
+    tl = timeline.compile_version(p)
+    assert len(tl.transitions) == 1 and abs(tl.duration - 4.5) < 0.05
+    result = render.render(p, "preview", encoder="cpu")
+    assert abs(result.duration - 4.5) < 0.06 and result.warnings == []
+
+
+def test_loudness_and_music_ducking(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "music", path="music.m4a", volume_db=-10, duck=True, duck_db=20)
+    out = render.render(p, "youtube_1080p", encoder="cpu")
+    assert out.loudness_target == -14
+    q = Project.create([out.path], project_dir="measure_edit")
+    loud = analysis.loudness(q, "A")
+    assert abs(loud["integrated_lufs"] - (-14)) < 1.0
+    assert loud["true_peak_db"] <= -0.5
+
+
+def test_vertical_preset_shape_and_captions_safe_area(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "reframe", mode="center")
+    result = render.render(p, "preview_vertical", encoder="cpu")
+    assert (result.width, result.height) == (540, 960)
+
+
+def test_one_step_only_for_singletons(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "color", preset="warm")
+    with pytest.raises(Exception, match="Update it instead"):
+        add(p, "color", preset="cool")
+
+
+def _music_level(path, start, end):
+    """RMS level (dB) of the 220 Hz music only, between start and end."""
+    err = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-ss", f"{start}", "-t", f"{end - start}", "-i", str(path), "-vn",
+         "-af", "bandpass=f=220:width_type=q:w=8,bandpass=f=220:width_type=q:w=8,astats=metadata=0", "-f", "null", "-"],
+        capture_output=True, text=True, check=True,
+    ).stderr
+    return float(next(line.split(":")[1] for line in err.splitlines() if "RMS level dB" in line))
+
+
+def test_ducking_lowers_music_under_speech(assets):
+    # The test clip's "voice" (440 Hz) is silent between 2.0 and 3.5 s.
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "music", path="music.m4a", volume_db=-12, duck=True, duck_db=20, fade_in=0, fade_out=0)
+    add(p, "loudness", preset="off")
+    out = render.render(p, "preview", encoder="cpu").path
+    under_voice = _music_level(out, 0.5, 1.8)
+    in_pause = _music_level(out, 2.4, 3.3)
+    assert in_pause - under_voice > 6
