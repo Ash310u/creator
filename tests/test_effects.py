@@ -148,3 +148,36 @@ def test_loud_source_stays_under_true_peak(tmp_path, monkeypatch):
     loud = analysis.loudness(q, "A")
     assert loud["true_peak_db"] <= -1.0
     assert abs(loud["integrated_lufs"] + 14) < 1.5
+
+
+def test_text_attached_to_source_moment_follows_cuts(assets):
+    from videotoolkit import captions
+
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "text", text="Here", at=4.0, duration=1)
+    add(p, "text", text="Gone", at=1.2, duration=1)
+    add(p, "cut", ranges=[[1.0, 2.0]], snap_to_words=False)
+    tl = timeline.compile_version(p)
+    ass, warnings = captions.build(p, tl, (640, 360))
+    assert "0:00:03.00" in ass and "Here" in ass  # 4.0 s in the source plays at 3.0 s
+    assert "Gone" not in ass and any("was cut" in w for w in warnings)
+
+
+def test_broll_cross_dissolve(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "broll", path="green.mp4", source="A", at=2.0, duration=2.0, fade=1.0)
+    out = render.render(p, "preview", encoder="cpu").path
+    mid_fade = grab(out, 2.5)[100:260, 100:540].mean(axis=(0, 1))[1]
+    full = grab(out, 3.0)[100:260, 100:540].mean(axis=(0, 1))[1]
+    assert full > 200 and mid_fade < full - 20  # partly transparent while fading in
+
+
+def test_thumbnail_from_render(assets):
+    from videotoolkit import thumbs
+
+    p = Project.create(["raw/take1.mp4"])
+    out = render.render(p, "preview", encoder="cpu").path
+    sheets, text = thumbs.suggest(p, render=out, count=3)
+    assert sheets and "score" in text
+    path, _ = thumbs.export(p, 1.0, aspect="16:9", text="Title", render=out)
+    assert path.exists()

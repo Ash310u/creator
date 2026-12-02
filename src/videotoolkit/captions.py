@@ -175,6 +175,12 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
         "bottom_left": (1, 0.04, 0.06), "bottom_right": (3, 0.04, 0.06),
     }
     for n, t in enumerate(texts):
+        if t.get("at") is not None:
+            start = tl.map_source(t["source"], t["at"])
+            if start is None:
+                warnings.append(f"Text '{t['text'][:30]}' is attached to {t['source']} {t['at']:.2f}s, which was cut, so it isn't shown.")
+                continue
+            t = {**t, "start": start}
         if t["start"] >= tl.duration:
             warnings.append(f"Text '{t['text'][:30]}' starts after the video ends ({tl.duration:.1f}s), so it won't show.")
             continue

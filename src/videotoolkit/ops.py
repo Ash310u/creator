@@ -163,6 +163,9 @@ class CaptionParams(Params):
 class TextParams(Params):
     text: str = Field(..., min_length=1, max_length=300, description="The text to show. Use \\n for a new line.")
     start: float = Field(0, ge=0, description="When it appears, in output seconds (time in the edited video).")
+    source: str = Field("A", description="Source for 'at'.")
+    at: float | None = Field(None, ge=0, description="Attach the text to this source time instead of 'start', so it stays with that moment "
+                             "after other edits (and disappears if that moment is cut).")
     duration: float = Field(3, ge=0.2, le=3600, description="How long it stays (seconds).")
     position: Literal["center", "top", "bottom", "lower_third", "top_left", "top_right", "bottom_left", "bottom_right"] = Field("center", description="Where it sits.")
     font_size: float = Field(0.08, ge=0.02, le=0.3, description="Text height as a fraction of the video height.")
@@ -192,6 +195,7 @@ class BrollParams(Params):
     duration: float = Field(3, ge=0.2, le=120, description="Length of the cutaway (seconds).")
     clip_start: float = Field(0, ge=0, description="Where to start inside the B-roll file (seconds).")
     fit: Literal["crop", "pad"] = Field("crop", description="crop = fill the frame; pad = show all of it with bars.")
+    fade: float = Field(0, ge=0, le=2, description="Dissolve in and out (seconds). Overlap two B-roll clips by this much for a cross-dissolve.")
 
 
 TRANSITIONS = ["fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",

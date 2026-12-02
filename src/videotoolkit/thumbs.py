@@ -52,22 +52,38 @@ def score(rgb: np.ndarray) -> tuple[float, dict[str, float]]:
     return total, {"sharp": sharp, "exposure": exposure, "colour": colour, "face": face}
 
 
-def suggest(project: Project, source: str = "A", count: int = 8, interval: float = 10.0) -> tuple[list[Path], str]:
+def _video(project: Project, source: str, render: str | None):
+    """(path, info, label) of a source or of a rendered file."""
+    if render:
+        path = project.render_file(render)
+        from . import media
+
+        return str(path), media.inspect(path), path.stem
     src = project.source(source)
-    if not src.info.has_video:
-        raise ProjectError("This source has no video.")
-    picks = frames.overview_times(analysis.shots(project, source), interval)[:80]
+    return src.path, src.info, source
+
+
+def suggest(project: Project, source: str = "A", count: int = 8, interval: float = 10.0,
+            render: str | None = None) -> tuple[list[Path], str]:
+    path, info, label = _video(project, source, render)
+    if not info.has_video:
+        raise ProjectError("This video has no picture.")
+    if render:
+        step = max(interval / 4, info.duration / 80)
+        picks = [frames.Pick(round(step * (i + 0.5), 3), "") for i in range(int(info.duration / step))]
+    else:
+        picks = frames.overview_times(analysis.shots(project, source), interval)[:80]
     scored = []
     for p in picks:
         try:
-            s, parts = score(_grab(src.path, p.time, 480))
+            s, parts = score(_grab(path, p.time, 480))
         except ProjectError:
             continue
         scored.append((s, p.time, parts))
     scored.sort(reverse=True)
     best = scored[:count]
     labelled = [frames.Pick(t, f"#{n} {s:.2f}") for n, (s, t, _) in enumerate(best, start=1)]
-    sheets = frames.make_sheets(src.path, src.info, labelled, project.frames_dir(), f"{source}-thumbnail-candidates")
+    sheets = frames.make_sheets(path, info, labelled, project.frames_dir(), f"{label}-thumbnail-candidates")
     lines = [f"Best {len(best)} of {len(scored)} candidate frames (score 0-1: sharpness, exposure, colour, face):"]
     lines += [f"  #{n} {frames.fmt_time(t)} ({t:.2f}s) score {s:.2f} - " + ", ".join(f"{k} {v:.2f}" for k, v in parts.items())
               for n, (s, t, parts) in enumerate(best, start=1)]
@@ -75,11 +91,12 @@ def suggest(project: Project, source: str = "A", count: int = 8, interval: float
 
 
 def export(project: Project, time: float, source: str = "A", aspect: str = "16:9", text: str | None = None,
-           text_color: str = "#FFFFFF", text_position: str = "bottom") -> tuple[Path, str | None]:
+           text_color: str = "#FFFFFF", text_position: str = "bottom", render: str | None = None) -> tuple[Path, str | None]:
     if aspect not in SIZES:
         raise ProjectError(f"aspect must be one of {', '.join(SIZES)}")
-    src = project.source(source)
-    rgb = _grab(src.path, time)
+    path, _, label = _video(project, source, render)
+    source = label
+    rgb = _grab(path, time)
     h, w = rgb.shape[:2]
     tw, th = SIZES[aspect]
     target = tw / th
