@@ -89,3 +89,28 @@ def speech_workdir(tmp_path, monkeypatch):
     target.parent.mkdir()
     target.write_bytes(src.read_bytes())
     return tmp_path
+
+
+ASTRONAUT_URL = "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.22.0/skimage/data/astronaut.png"
+
+
+def make_moving_face_clip(path: Path) -> Path:
+    """A real face (public-domain NASA portrait from scikit-image) sliding left to right on a wide frame."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        face = MEDIA / "astronaut.png"
+        if not face.exists():
+            import urllib.request
+
+            urllib.request.urlretrieve(ASTRONAUT_URL, face)
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "lavfi", "-i", "color=c=0x303030:s=1280x720:r=30:d=6",
+             "-loop", "1", "-i", str(face),
+             "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000:d=6",
+             "-filter_complex", "[1:v]scale=360:360[f];[0:v][f]overlay=x='60+t*(1280-360-120)/6':y=180:shortest=1[v]",
+             "-map", "[v]", "-map", "2:a", "-t", "6", "-c:v", "libx264", "-preset", "ultrafast",
+             "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)],
+            check=True,
+        )
+    return path

@@ -100,7 +100,7 @@ def track(project: Project, sid: str) -> list[list[float]]:
                 continue
             # The main face: biggest, weighted by confidence.
             x, y, w, h, _ = max(faces, key=lambda f: f[2] * f[3] * f[4])
-            points.append([round(t, 3), round((x + w / 2) / width, 4), round((y + h / 2) / height, 4), round(h / height, 4)])
+            points.append([round(float(t), 3), round(float(x + w / 2) / width, 4), round(float(y + h / 2) / height, 4), round(float(h) / height, 4)])
         return points
 
     return analysis._cached(project, sid, "faces", {"rate": SAMPLES_PER_SECOND, "width": ANALYSIS_WIDTH}, compute)
