@@ -1,0 +1,11 @@
+{
+  "name": "video-toolkit-dev",
+  "owner": { "name": "video-toolkit" },
+  "plugins": [
+    {
+      "name": "video-toolkit",
+      "source": "./",
+      "description": "Video editing tools for Claude Code."
+    }
+  ]
+}
