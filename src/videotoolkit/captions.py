@@ -85,6 +85,7 @@ def caption_lines(project: Project, tl: Timeline, p: dict[str, Any], max_chars: 
             a, b = span
             words.append((text, a, max(b, a + 0.05)))
     words.sort(key=lambda w: w[1])
+    words = _apply_replacements(words, p.get("replace") or [])
 
     lines: list[Line] = []
     rows: list[list[tuple[str, float, float]]] = []
@@ -113,6 +114,35 @@ def caption_lines(project: Project, tl: Timeline, p: dict[str, Any], max_chars: 
         if b.start - a.end < p["max_gap"]:
             a.end = b.start
     return lines
+
+
+def _norm(word: str) -> str:
+    return word.lower().strip(".,!?;:\"'()")
+
+
+def _apply_replacements(words: list[tuple[str, float, float]], pairs: list) -> list[tuple[str, float, float]]:
+    """Replace whole-word phrases, spreading the new words over the old words' time."""
+    for heard, shown in pairs:
+        target = [_norm(w) for w in heard.split()]
+        new_words = shown.split()
+        if not target or not new_words:
+            continue
+        out, i = [], 0
+        while i < len(words):
+            if [_norm(w[0]) for w in words[i:i + len(target)]] == target:
+                a, b = words[i][1], words[i + len(target) - 1][2]
+                tail = words[i + len(target) - 1][0]
+                punct = tail[len(tail.rstrip(".,!?;:")):]
+                step = (b - a) / len(new_words)
+                for k, nw in enumerate(new_words):
+                    text = nw + (punct if k == len(new_words) - 1 and not nw.endswith(punct) else "")
+                    out.append((text, a + k * step, a + (k + 1) * step))
+                i += len(target)
+            else:
+                out.append(words[i])
+                i += 1
+        words = out
+    return words
 
 
 def _rows(parts: list[str], sizes: list[int]) -> str:

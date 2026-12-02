@@ -158,6 +158,10 @@ class CaptionParams(Params):
     highlight_color: str | None = Field(None, pattern=HEX, description="If set, the word being spoken is shown in this colour (karaoke style).")
     uppercase: bool = Field(False, description="Show captions in capitals.")
     max_gap: float = Field(0.7, ge=0.1, le=5, description="Start a new caption after a pause this long (seconds).")
+    replace: list[tuple[str, str]] = Field(
+        default_factory=list, max_length=100,
+        description="Fix transcription mistakes in the captions: [heard, shown] pairs, matched as whole words "
+        "ignoring case and punctuation, e.g. [['a LS', 'ALS'], ['hawkins', 'Hawking']].")
 
 
 class TextParams(Params):
@@ -192,7 +196,9 @@ class BrollParams(Params):
     path: str = Field(..., description="Video file to cut away to. Its audio is not used; the main audio continues.")
     source: str = Field("A", description="Source the cutaway is attached to.")
     at: float = Field(..., ge=0, description="Source time (seconds) where the cutaway starts, so it stays with that moment after other edits.")
-    duration: float = Field(3, ge=0.2, le=120, description="Length of the cutaway (seconds).")
+    duration: float = Field(3, ge=0.2, le=120, description="Length of the cutaway (seconds), unless 'until' is given.")
+    until: float | None = Field(None, gt=0, description="Source time the cutaway lasts until, so its length follows the "
+                                "edit (e.g. the start of the next sentence). Overrides duration.")
     clip_start: float = Field(0, ge=0, description="Where to start inside the B-roll file (seconds).")
     fit: Literal["crop", "pad"] = Field("crop", description="crop = fill the frame; pad = show all of it with bars.")
     fade: float = Field(0, ge=0, le=2, description="Dissolve in and out (seconds). Overlap two B-roll clips by this much for a cross-dissolve.")

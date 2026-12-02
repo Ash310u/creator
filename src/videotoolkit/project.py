@@ -137,6 +137,24 @@ class Project:
     def save(self) -> None:
         _write_json(self.root / "project.json", self.data)
 
+    def add_sources(self, media_paths: list[str]) -> list[str]:
+        """Add footage to an existing project. Returns the new source ids."""
+        added = []
+        ids = _source_ids()
+        for f in (paths.resolve(p, must_exist=True) for p in media_paths):
+            if not f.is_file():
+                raise ProjectError(f"{f} is not a file")
+            if any(s.path == str(f) for s in self.data.sources.values()):
+                raise ProjectError(f"{f.name} is already in the project.")
+            info = media.inspect(f)
+            if not info.has_video and not info.has_audio:
+                raise ProjectError(f"{f} has no audio or video streams")
+            sid = next(i for i in ids if i not in self.data.sources)
+            self.data.sources[sid] = Source(id=sid, path=str(f), fingerprint=_fingerprint(f), info=info)
+            added.append(sid)
+        self.save()
+        return added
+
     # ---- sources -----------------------------------------------------------
 
     def source(self, sid: str) -> Source:

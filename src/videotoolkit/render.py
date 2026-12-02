@@ -391,7 +391,14 @@ def build_graph(plan: Plan, audio_only: bool = False, measured: dict[str, Any] |
             if at is None:
                 plan.warnings.append(f"B-roll {Path(b['path']).name} is attached to {b['source']} {b['at']:.2f}s, which was cut; skipped.")
                 continue
-            dur = min(b["duration"], total - at)
+            dur = b["duration"]
+            if b.get("until") is not None:
+                end = tl.map_source(b["source"], b["until"])
+                if end is not None and end > at:
+                    dur = end - at + b.get("fade", 0)  # overlap the next clip by the fade, for a cross-dissolve
+                else:
+                    plan.warnings.append(f"B-roll {Path(b['path']).name}: its 'until' moment was cut, so it uses duration {dur:g}s.")
+            dur = min(dur, total - at)
             bi = g.input(b["path"], "-ss", f"{b['clip_start']:.3f}", "-t", f"{dur + 0.5:.3f}")
             fit = (f"scale={cw}:{ch}:force_original_aspect_ratio=increase,crop={cw}:{ch}" if b["fit"] == "crop"
                    else f"scale={cw}:{ch}:force_original_aspect_ratio=decrease,pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2")

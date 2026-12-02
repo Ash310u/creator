@@ -118,9 +118,15 @@ def project_open(media: list[str] | None = None, project: str | None = None, nam
     - New project: pass `media` (files in playback order). The project folder is created next to
       the first file as <name>_edit, unless `project` gives a folder.
     - Existing project: pass `project` (the project folder) only.
+    - Add footage to an existing project: pass both `project` and `media`. New sources play after
+      the existing ones unless a 'sequence' step says otherwise.
     Returns the project path to use with every other tool.
     """
-    if media:
+    if media and project and (paths.resolve(project) / "project.json").exists():
+        p = _open(project)
+        added = p.add_sources(media)
+        action = f"Added source(s) {', '.join(added)} to"
+    elif media:
         p = Project.create(media, project_dir=project, name=name)
         action = "Created"
     elif project:
