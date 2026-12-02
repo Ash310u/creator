@@ -161,7 +161,7 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
             shown = [x[0].upper() if p["uppercase"] else x[0] for x in line.words]
             if p["highlight_color"]:
                 hl = _ass_color(p["highlight_color"])
-                for i, (_, ws, we) in enumerate(line.words):
+                for i, (_, ws, _we) in enumerate(line.words):
                     end = line.words[i + 1][1] if i + 1 < len(line.words) else line.end
                     parts = [(f"{{\\c{hl}}}{_escape(x)}{{\\r}}" if j == i else _escape(x)) for j, x in enumerate(shown)]
                     events.append(f"Dialogue: 0,{_time(ws)},{_time(end)},Caption,,0,0,0,,{_rows(parts, line.rows)}")

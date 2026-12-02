@@ -136,9 +136,7 @@ def frames(
 ) -> tuple[list[Path], list[Pick]]:
     """Return contact sheets and the frames they contain."""
     if render_path:
-        path = Path(render_path).resolve()
-        if not path.is_relative_to(project.renders_dir().resolve()):
-            raise ProjectError("render_path must be a file in this project's renders folder.")
+        path = project.render_file(render_path)
         video, info, name = str(path), media.inspect(path), path.stem
     else:
         src = project.source(source)

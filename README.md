@@ -4,7 +4,7 @@ A Claude Code plugin that lets Claude edit video by calling tools with adjustabl
 
 Your footage is never changed. Every edit is a step in a versioned **recipe**, and rendering reads the original files, so any change can be tweaked or undone.
 
-Status: **phase 1 (base)**. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the full plan.
+Status: **phases 1 and 2 done** (base and editing toolkit). See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the full plan.
 
 ## What it can do now
 
@@ -15,15 +15,32 @@ Status: **phase 1 (base)**. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for the full 
 | `analyze` | Silences, loudness, shots and a word-timed transcript (cached) |
 | `transcript` | Reads the transcript, with word timings if asked |
 | `search` | Finds spoken words, pauses or shots |
-| `frames` | Labelled contact sheets: one frame per shot plus one every 30 s in long shots, or dense frames around a moment |
+| `frames` | Labelled contact sheets: one frame per shot plus one every 30 s in long shots, or dense frames around a moment; works on renders too |
 | `list_options` | Every operation's settings, ranges, defaults and presets |
-| `edit` | Adds, updates, removes, enables or disables recipe steps; saves a new version |
+| `edit` | Adds, updates (including switching presets), removes, enables or disables recipe steps; saves a new version |
 | `get_recipe` | Shows the steps, and optionally which source ranges play |
 | `history` | Lists versions or restores one |
-| `render` | Renders a version with a preset (`preview`, `youtube_1080p`, `youtube_4k`, `master`) |
+| `render` | Renders a version with a preset |
+| `check` | Finds clipped words, glitchy short shots, captions outside the safe area, black or frozen video, and loudness or peak problems |
+| `thumbnail` | Suggests the best frames, or exports one cropped around the face with optional text |
+| `export_timeline` | FCPXML (Final Cut, Resolve), Premiere XML or OTIO, plus an SRT of the captions |
 | `get_job` | Checks or cancels a background render or analysis |
 
-Edit operations so far: `trim`, `cut` (snaps to word boundaries), `remove_silence` (presets `gentle`, `natural`, `tight`, `jumpcut`) and `sequence`.
+### Edit operations
+
+| Group | Operations (presets) |
+|---|---|
+| Cut | `trim`, `cut` (snaps to word edges), `remove_silence` (gentle, natural, tight, jumpcut) |
+| Time | `speed` (slow_motion, fast, timelapse), `transition` (dissolve, dip_to_black, quick_wipe and 19 styles), `fade` |
+| Frame | `zoom` (subtle, punch_in, close_up), `crop`, `reframe` (face, center, blur, pad) |
+| Look | `color` (neutral, warm, cool, moody, vintage, vibrant, cinematic, bw; plus LUTs) |
+| Text | `captions` (clean, bold_yellow, boxed, karaoke, minimal), `text` (title, lower_third, label, end_card) |
+| Overlay | `image` (logo, watermark), `broll` |
+| Audio | `volume`, `clean_audio` (light, medium, strong), `music` with ducking (background, upbeat, intro_only), `loudness` (youtube, podcast, broadcast, off) |
+
+### Render presets
+
+`preview`, `preview_vertical`, `youtube_1080p`, `youtube_4k`, `shorts` (1080x1920 for Shorts, Reels and TikTok), `square`, `portrait_4x5` and `master`. One recipe renders to any of them. Other shapes are reframed to follow the speaker's face, and captions resize for vertical video. Loudness is normalised to -14 LUFS with peaks kept under -1 dBTP, except for `master`. Presets never enlarge footage.
 
 ## Requirements
 
@@ -31,7 +48,9 @@ Edit operations so far: `trim`, `cut` (snaps to word boundaries), `remove_silenc
 - FFmpeg 6 or newer, with `ffmpeg` and `ffprobe` on your PATH
 - Optional: an NVIDIA GPU for faster encoding. Transcription also uses it if CUDA 12 cuBLAS and cuDNN 9 are installed; otherwise it runs on the CPU.
 
-The first transcription downloads the chosen Whisper model (`small` is about 500 MB).
+First use downloads:
+- the chosen Whisper model (`small` is about 500 MB)
+- the YuNet face detector (230 KB, MIT licence) to `~/.cache/videotoolkit`. If that download fails, OpenCV's bundled detector is used instead.
 
 ## Install (local development)
 
@@ -52,11 +71,11 @@ Start Claude Code in the folder that contains your footage. Tools can only read 
 
 ## Example
 
-> Cut the pauses and the retakes from `raw/vlog.mp4`, then render a preview.
+> Cut the pauses and retakes from `raw/vlog.mp4`, add captions, give it a warm look, and export a YouTube version and a vertical Short.
 
-> Make it less tight.
+> Make it a bit less warm and make the captions bold yellow. Render just the Short again.
 
-> Undo that, and render the YouTube version.
+> Undo that, add `music/bed.mp3` quietly under the speech, and export the timeline for Premiere.
 
 ## Project folder
 
@@ -67,6 +86,8 @@ vlog_edit/
   cache/              analysis results
   renders/            rendered videos
   frames/             contact sheets
+  thumbnails/         exported thumbnails
+  exports/            timelines and caption files for other editors
 ```
 
 ## Development

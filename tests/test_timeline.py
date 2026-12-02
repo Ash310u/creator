@@ -95,3 +95,26 @@ def test_kept_span_keeps_a_word_whose_first_instant_was_cut(workdir):
     span = tl.kept_span("A", 2.02, 2.5)  # a word starting 13 ms before the kept part
     assert span is not None and abs(span[0] - 1.0) < 0.05
     assert tl.kept_span("A", 1.2, 1.6) is None  # a word inside the cut
+
+
+def test_update_with_preset_and_clean_cut_params(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    v = add(p, "captions", preset="clean")
+    v, _ = recipe.apply(p, [Change(action="update", step_id=v.steps[0].id, params={"preset": "bold_yellow", "uppercase": False})],
+                        based_on=v.version)
+    caps = v.steps[0].params
+    assert caps["color"] == "#FFE500" and caps["words_per_line"] == 3 and caps["uppercase"] is False
+    v = add(p, "cut", start=1.0, end=2.0, snap_to_words=False)
+    assert "start" not in v.steps[-1].params and "end" not in v.steps[-1].params
+
+
+def test_render_file_accepts_bare_name(workdir):
+    from videotoolkit import render
+
+    p = Project.create(["raw/take1.mp4"])
+    out = render.render(p, "preview", encoder="cpu")
+    import os
+
+    assert p.render_file(os.path.basename(out.path)) == __import__("pathlib").Path(out.path)
+    with pytest.raises(ProjectError):
+        p.render_file("../../raw/take1.mp4")

@@ -206,6 +206,16 @@ class Project:
         d.mkdir(exist_ok=True)
         return d
 
+    def render_file(self, name: str) -> Path:
+        """A rendered file of this project, given as a full path or just its file name."""
+        path = Path(name)
+        if not path.is_absolute():
+            path = self.renders_dir() / path.name if not path.exists() else path
+        path = path.resolve()
+        if not path.is_relative_to(self.renders_dir().resolve()) or not path.is_file():
+            raise ProjectError(f"'{name}' is not a file in this project's renders folder ({self.renders_dir()}).")
+        return path
+
     def frames_dir(self) -> Path:
         d = self.root / "frames"
         d.mkdir(exist_ok=True)

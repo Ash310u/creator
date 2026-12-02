@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from videotoolkit import media, recipe, render, timeline
+from videotoolkit import recipe, render, timeline
 from videotoolkit.jobs import JobManager
 from videotoolkit.project import Project
 from videotoolkit.recipe import Change

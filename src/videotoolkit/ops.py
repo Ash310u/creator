@@ -42,8 +42,8 @@ class CutParams(Params):
         default_factory=list, description="Ranges to remove, as [start, end] pairs in source seconds. "
         "For a single range you can give start and end instead."
     )
-    start: float | None = Field(None, ge=0, description="Start of a single range to remove (alternative to ranges).")
-    end: float | None = Field(None, gt=0, description="End of a single range to remove (alternative to ranges).")
+    start: float | None = Field(None, ge=0, exclude=True, description="Start of a single range to remove (alternative to ranges).")
+    end: float | None = Field(None, gt=0, exclude=True, description="End of a single range to remove (alternative to ranges).")
     snap_to_words: bool = Field(
         True,
         description="Move cut edges to word boundaries so no kept word is clipped. "

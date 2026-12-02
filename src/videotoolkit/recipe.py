@@ -52,8 +52,15 @@ def apply(project: Project, changes: list[Change], based_on: int, note: str = ""
             log.append(f"added {step.id} {ch.op}")
         elif ch.action == "update":
             step = find(ch.step_id)
-            merged = {**step.params, **(ch.params or {})}
-            step.params = ops.validate(step.op, merged)
+            changes_ = dict(ch.params or {})
+            preset = changes_.pop("preset", None)
+            base = dict(step.params)
+            if preset is not None:  # a preset replaces the values it defines; explicit values still win
+                op = ops.get(step.op)
+                if preset not in op.presets:
+                    raise ops.OpError(f"'{step.op}' has no preset '{preset}'. Presets: {', '.join(op.presets) or 'none'}")
+                base.update(op.presets[preset])
+            step.params = ops.validate(step.op, {**base, **changes_})
             _check_refs(project, step.params)
             _check_unique([x for x in steps if x is not step], step.op, step.params)
             log.append(f"updated {step.id} {step.op}: " + ", ".join(f"{k}={v}" for k, v in (ch.params or {}).items()))

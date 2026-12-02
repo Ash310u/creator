@@ -126,9 +126,7 @@ def report(findings: list[Finding]) -> str:
 def run(project: Project, render_path: str | None = None, version: int | None = None, preset: str | None = None) -> str:
     findings: list[Finding] = []
     if render_path:
-        path = Path(render_path).resolve()
-        if not path.is_relative_to(project.renders_dir().resolve()) or not path.exists():
-            raise ProjectError("render must be an existing file in this project's renders folder.")
+        path = project.render_file(render_path)
         m = re.match(r"v(\d+)-(.+?)(-\d+)?$", path.stem)
         if m:
             version = version or int(m.group(1))
