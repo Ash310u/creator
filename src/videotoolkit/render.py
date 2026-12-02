@@ -387,9 +387,10 @@ def build_graph(plan: Plan, audio_only: bool = False, measured: dict[str, Any] |
         _color_filters(tl.effects.get("color"), plan.workdir, g, cur_v, graded)
         cur_v = graded
         for b in tl.effects.get("broll", []):
-            at = tl.map_source(b["source"], b["at"])
+            window = b["until"] if b.get("until") is not None else b["at"] + b["duration"]
+            at = tl.map_source_from(b["source"], b["at"], window)
             if at is None:
-                plan.warnings.append(f"B-roll {Path(b['path']).name} is attached to {b['source']} {b['at']:.2f}s, which was cut; skipped.")
+                plan.warnings.append(f"B-roll {Path(b['path']).name} is attached to {b['source']} {b['at']:.2f}s, which was cut (with everything up to its end); skipped.")
                 continue
             dur = b["duration"]
             if b.get("until") is not None:

@@ -70,7 +70,11 @@ def build(project: Project, version: int | None = None) -> tuple[otio.schema.Tim
         track.append(otio.schema.Clip(name=Path(path).stem, media_reference=_ref(path, info.duration, rate),
                                       source_range=otio.opentime.TimeRange(_rt(start, rate), _rt(dur, rate))))
 
-    brolls = sorted((at, b) for b in tl.effects.get("broll", []) if (at := tl.map_source(b["source"], b["at"])) is not None)
+    brolls = sorted(
+        ((at, b) for b in tl.effects.get("broll", [])
+         if (at := tl.map_source_from(b["source"], b["at"], b["until"] if b.get("until") is not None else b["at"] + b["duration"])) is not None),
+        key=lambda x: x[0],
+    )
     if brolls:
         v2 = otio.schema.Track(name="V2 B-roll", kind=otio.schema.TrackKind.Video)
         for at, b in brolls:

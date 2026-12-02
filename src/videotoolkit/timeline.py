@@ -85,6 +85,15 @@ class Timeline:
                 return seg.out_start + (t - seg.start) / seg.speed
         return None
 
+    def map_source_from(self, sid: str, t: float, limit: float) -> float | None:
+        """Output time of source time `t`; if it was cut, the start of the first kept part
+        between `t` and `limit`. None if nothing in that window survives."""
+        mapped = self.map_source(sid, t)
+        if mapped is not None:
+            return mapped
+        after = [s.out_start for s in self.segments if s.source == sid and t <= s.start < limit]
+        return min(after) if after else None
+
     def map_source_until(self, sid: str, t: float) -> float | None:
         """Output time of source time `t`; if it was cut, the end of the last kept part before it."""
         mapped = self.map_source(sid, t)
