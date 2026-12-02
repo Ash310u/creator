@@ -126,7 +126,7 @@ Kinocut makes a new video file at each step, so it can't do this. Use it, or FFm
 | 1 | Timeline format | Your own recipe internally, exported as OpenTimelineIO |
 | 2 | Preview loop | No UI. Claude can make a small preview render and check its frames and audio levels before the full render. |
 | 3 | Motion graphics | HyperFrames (Apache-2.0, no per-render fees). Avoid bundling Remotion: its licence is free only for teams of up to 3, and customers who receive the Remotion project need their own licence. |
-| 4 | Face tracking | MediaPipe (Apache-2.0). Avoid Ultralytics YOLO, which is AGPL. |
+| 4 | Face tracking | **OpenCV YuNet** (MIT), chosen during phase 2 instead of MediaPipe, which installs a second, conflicting OpenCV package. Avoid Ultralytics YOLO, which is AGPL. |
 | 5 | Audio cleanup | FFmpeg `afftdn` first; a model-based cleaner later, after a licence check |
 | 6 | Asset library | Out of scope; users supply their own files |
 | 7 | Avatar engine | Later: your own GPU tool |
@@ -183,7 +183,7 @@ Sampling is by **time, not frame count**, so 30 fps, 60 fps and variable-frame-r
 | Phase | Build | Done when |
 |---|---|---|
 | **1. Base** ✅ done 2 Dec 2026 | Plugin skeleton, local tool server, `setup_check`, projects, edit recipe and versions, `analyze`, basic cuts, `render` | A raw clip is trimmed by transcript and rendered. Undo works. The source is unchanged. |
-| **2. Editing toolkit** | All operations for tools 6–9, 11 and 12; `list_options`; mood and caption presets; `check`; timeline export | Done-when items 3–6 and 8 pass. Every operation is listed with ranges and defaults. |
+| **2. Editing toolkit** ✅ done 2 Dec 2026 | All operations for tools 6–9, 11 and 12; `list_options`; mood and caption presets; `check`; timeline export | Done-when items 3–6 and 8 pass. Every operation is listed with ranges and defaults. |
 | **3. Style** | `style_analyze` and `style_apply` (tool 10); HyperFrames titles | Done-when item 7 passes on 3 reference videos |
 | **4. Packaging** | One-step install, dependency checks, docs, example requests, tests | A fresh machine installs the plugin and completes done-when item 6 |
 
