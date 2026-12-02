@@ -23,6 +23,7 @@ from . import captions, faces, ffmpeg, media, ops, timeline
 from .project import Project, ProjectError
 
 FADE = 0.012  # seconds of audio fade at every cut, to avoid clicks
+LIMITER_HEADROOM = 1.5  # dB below the true-peak target, for inter-sample and AAC overshoot
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,7 @@ class RenderResult(BaseModel):
     encoder: str
     seconds_taken: float
     loudness_target: float | None = None
+    note: str | None = None
     warnings: list[str]
 
     def summary(self) -> str:
@@ -80,6 +82,8 @@ class RenderResult(BaseModel):
         )
         if self.loudness_target is not None:
             text += f", loudness normalised to {self.loudness_target:g} LUFS"
+        if self.note:
+            text += f"\nNote: {self.note}"
         if self.warnings:
             text += "\nWarnings:\n" + "\n".join(f"- {w}" for w in self.warnings)
         return text
@@ -459,6 +463,10 @@ def build_graph(plan: Plan, audio_only: bool = False, measured: dict[str, Any] |
                       f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
                       f":offset={measured['target_offset']}:linear=true")
         af.append("aresample=48000")
+        # loudnorm's linear mode doesn't limit peaks, and AAC encoding adds ~1 dB of overshoot,
+        # so a limiter with headroom keeps the encoded true peak under the target.
+        limit = 10 ** ((plan.true_peak - LIMITER_HEADROOM) / 20)
+        af.append(f"alimiter=limit={limit:.5f}:attack=1:release=50:level=false:latency=1")
     if fade and fade["fade_in"] > 0:
         af.append(f"afade=t=in:d={min(fade['fade_in'], total / 2):.3f}")
     if fade and fade["fade_out"] > 0:
@@ -555,7 +563,14 @@ def render(
         path=str(out), preset=preset.name, version=ver.version, duration=round(info.duration, 3),
         size_mb=round(info.size_bytes / 1e6, 2), width=w, height=h, encoder=enc,
         seconds_taken=round(time.time() - started, 1), loudness_target=plan.loudness, warnings=warnings,
+        note=_size_note(preset, plan.canvas),
     )
+
+
+def _size_note(preset: Preset, canvas: tuple[int, int]) -> str | None:
+    if preset.aspect == "source" and preset.size and max(canvas) < max(preset.size):
+        return f"Output is {canvas[0]}x{canvas[1]}, the footage's own resolution; presets never enlarge footage."
+    return None
 
 
 def sync_warnings(path: Path, fps: Fraction) -> list[str]:

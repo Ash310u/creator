@@ -23,6 +23,9 @@ STANDARD_RATES = [Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30
                   Fraction(50), Fraction(60000, 1001), Fraction(60)]
 
 # Operations that change how the timeline is built. Everything else is an effect the renderer applies.
+WORD_GUARD = 0.05  # seconds kept clear around every word when removing pauses
+MIN_SCRAP = 0.3  # wordless pieces shorter than this, left between two removals, are dropped
+
 STRUCTURAL = {"trim", "cut", "remove_silence", "sequence", "speed", "zoom", "transition"}
 
 
@@ -185,12 +188,22 @@ def _kept_ranges(project: Project, sid: str, steps, warnings: list[str]) -> list
                 removals.append((a, b))
         elif step.op == "remove_silence" and p["source"] in ("all", sid):
             pad = p["padding"]
+            if words is None:
+                words = analysis.words(project, sid)
+            # Quiet starts and ends of words can measure as silence: never cut into a spoken word.
+            spoken = [(ws - WORD_GUARD, we + WORD_GUARD) for _, ws, we in words or []]
             for a, b in analysis.silences(project, sid, p["threshold_db"], p["min_silence"]):
                 a2 = a + pad if a > 0.01 else a  # no padding needed at the very start
                 b2 = b - pad if b < src.info.duration - 0.01 else b  # ...or at the very end
                 if b2 > a2:
-                    removals.append((a2, b2))
-    return _subtract(keep, removals)
+                    removals += [r for r in _subtract([(a2, b2)], spoken) if r[1] - r[0] >= 0.1]
+    kept = _subtract(keep, removals)
+    # In speech footage, drop leftover scraps of pause between two removals: short and wordless.
+    # Without a transcript we can't tell a scrap from a deliberate quick shot, so keep everything.
+    all_words = words if words is not None else analysis.words(project, sid)
+    if not all_words:
+        return kept
+    return [(a, b) for a, b in kept if b - a >= MIN_SCRAP or any(ws < b and we > a for _, ws, we in all_words)]
 
 
 def compile_version(project: Project, version: Version | None = None) -> Timeline:

@@ -134,3 +134,17 @@ def test_ducking_lowers_music_under_speech(assets):
     under_voice = _music_level(out, 0.5, 1.8)
     in_pause = _music_level(out, 2.4, 3.3)
     assert in_pause - under_voice > 6
+
+
+def test_loud_source_stays_under_true_peak(tmp_path, monkeypatch):
+    """A hot, peaky source normalised to -14 LUFS must not exceed the -1 dBTP limit after encoding."""
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=6",
+                    "-f", "lavfi", "-i", "aevalsrc='0.9*sin(2*PI*220*t)*(0.15+0.85*gt(mod(t,1),0.9))':s=48000:d=6",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "hot.mp4"], check=True)
+    p = Project.create(["hot.mp4"])
+    out = render.render(p, "youtube_1080p", encoder="cpu").path
+    q = Project.create([out], project_dir="m_edit")
+    loud = analysis.loudness(q, "A")
+    assert loud["true_peak_db"] <= -1.0
+    assert abs(loud["integrated_lufs"] + 14) < 1.5

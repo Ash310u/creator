@@ -69,3 +69,20 @@ def test_list_options_text():
     assert "min_silence" in text and "range 0.1 to 10" in text and "default 0.6" in text
     assert "jumpcut" in text
     assert "remove_silence" in ops.overview()
+
+
+def test_cut_accepts_start_and_end(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    v = add(p, "cut", start=1.0, end=2.0, snap_to_words=False)
+    assert v.steps[0].params["ranges"] == [(1.0, 2.0)] or v.steps[0].params["ranges"] == [[1.0, 2.0]]
+    assert abs(timeline.compile_version(p).duration - 5.0) < 0.05
+
+
+def test_remove_silence_never_cuts_into_words(workdir, monkeypatch):
+    p = Project.create(["raw/take1.mp4"])
+    # Pretend a soft word starts inside the detected silence (2.0-3.5 s).
+    monkeypatch.setattr(timeline.analysis, "words", lambda project, sid: [["soft", 3.2, 3.6], ["word", 1.5, 1.9]])
+    add(p, "remove_silence", threshold_db=-40, padding=0.0)
+    tl = timeline.compile_version(p)
+    kept = [(s.start, s.end) for s in tl.segments]
+    assert any(a < 3.2 and b >= 3.6 for a, b in kept), kept  # the soft word survives whole
