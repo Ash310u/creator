@@ -1,0 +1,32 @@
+[project]
+name = "videotoolkit"
+version = "0.1.0"
+description = "Video editing tools for Claude Code: an MCP server that edits video through a versioned edit recipe."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "mcp>=1.20",
+    "pydantic>=2.8",
+    "pillow>=10",
+    "scenedetect[opencv-headless]>=0.6.4",
+    "faster-whisper>=1.1",
+]
+
+[project.scripts]
+videotoolkit-mcp = "videotoolkit.server:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/videotoolkit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: downloads a speech model or runs long renders"]
