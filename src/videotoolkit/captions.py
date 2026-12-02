@@ -16,11 +16,15 @@ from .project import Project
 from .timeline import Timeline
 
 
+VERTICAL_SCALE = 1.3
+
+
 @dataclass
 class Line:
     start: float
     end: float
     words: list[tuple[str, float, float]]  # (word, out_start, out_end)
+    rows: list[int]  # number of words on each row
 
 
 @cache
@@ -64,29 +68,46 @@ def _time(t: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
-def caption_lines(project: Project, tl: Timeline, p: dict[str, Any]) -> list[Line]:
-    """Group the words that survive the edit into caption lines, in output time."""
+def caption_lines(project: Project, tl: Timeline, p: dict[str, Any], max_chars: int = 42) -> list[Line]:
+    """Group the words that survive the edit into captions, in output time.
+
+    Each caption has at most `lines` rows; a row holds at most `words_per_line` words and
+    `max_chars` characters. A new caption also starts after a pause or at the end of a sentence.
+    """
     sids = list(project.data.sources) if p["source"] == "all" else [p["source"]]
     words: list[tuple[str, float, float]] = []
     for sid in sids:
         for text, ws, we in analysis.words(project, sid):
-            a, b = tl.map_source(sid, ws), tl.map_source(sid, max(ws, we - 0.01))
-            if a is None or b is None or b < a:
-                continue  # the word (or part of it) was cut
+            # A word is shown if its middle survives the edit; its timing is clamped to the kept part.
+            span = tl.kept_span(sid, ws, we)
+            if span is None:
+                continue
+            a, b = span
             words.append((text, a, max(b, a + 0.05)))
     words.sort(key=lambda w: w[1])
 
-    per = p["words_per_line"] * p["lines"]
     lines: list[Line] = []
-    current: list[tuple[str, float, float]] = []
+    rows: list[list[tuple[str, float, float]]] = []
+
+    def flush() -> None:
+        if rows:
+            flat = [w for r in rows for w in r]
+            lines.append(Line(flat[0][1], flat[-1][2], flat, [len(r) for r in rows]))
+            rows.clear()
+
     for w in words:
-        gap = w[1] - current[-1][2] if current else 0
-        if current and (len(current) >= per or gap > p["max_gap"] or current[-1][0][-1:] in ".?!"):
-            lines.append(Line(current[0][1], current[-1][2], current))
-            current = []
-        current.append(w)
-    if current:
-        lines.append(Line(current[0][1], current[-1][2], current))
+        last = rows[-1][-1] if rows else None
+        if last and (w[1] - last[2] > p["max_gap"] or last[0][-1:] in ".?!"):
+            flush()
+        row = rows[-1] if rows else None
+        fits = row is not None and len(row) < p["words_per_line"] and \
+            len(" ".join(x[0] for x in row)) + 1 + len(w[0]) <= max_chars
+        if not fits:
+            if len(rows) >= p["lines"]:
+                flush()
+            rows.append([])
+        rows[-1].append(w)
+    flush()
     # Keep each caption up until the next one starts, if the gap is short.
     for a, b in zip(lines, lines[1:], strict=False):
         if b.start - a.end < p["max_gap"]:
@@ -94,9 +115,12 @@ def caption_lines(project: Project, tl: Timeline, p: dict[str, Any]) -> list[Lin
     return lines
 
 
-def _wrap(words: list[str], per_line: int) -> str:
-    rows = [" ".join(words[i:i + per_line]) for i in range(0, len(words), per_line)]
-    return "\\N".join(rows)
+def _rows(parts: list[str], sizes: list[int]) -> str:
+    out, i = [], 0
+    for n in sizes:
+        out.append(" ".join(parts[i:i + n]))
+        i += n
+    return "\\N".join(out)
 
 
 def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str | None, list[str]]:
@@ -112,7 +136,11 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
     font = default_font()
 
     if caps:
-        p = caps
+        p = dict(caps)
+        if h > w * 1.2:
+            # Vertical video: bigger text and shorter lines, so one recipe suits both shapes.
+            p["font_size"] *= VERTICAL_SCALE
+            p["words_per_line"] = min(p["words_per_line"], 4)
         fs = round(p["font_size"] * h)
         outline = round(p["outline"] * fs, 1)
         align = {"bottom": 2, "middle": 5, "top": 8}[p["position"]]
@@ -123,7 +151,10 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
             f"{_ass_color(p['outline_color'])},{back},-1,0,0,0,100,100,0,0,{border_style},"
             f"{outline if not p['box'] else max(4, fs // 6)},0,{align},{round(w * 0.06)},{round(w * 0.06)},{round(margin * h)},1"
         )
-        lines = caption_lines(project, tl, p)
+        # Characters that fit across: bold sans averages ~0.55 em per character, plus the outline.
+        usable = w - 2 * round(w * 0.06)
+        max_chars = max(8, int(usable / (fs * 0.56 + 2 * outline)))
+        lines = caption_lines(project, tl, p, max_chars)
         if not lines:
             warnings.append("Captions are on, but there is no transcript (or every word was cut). Run analyze with transcript.")
         for line in lines:
@@ -133,10 +164,10 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
                 for i, (_, ws, we) in enumerate(line.words):
                     end = line.words[i + 1][1] if i + 1 < len(line.words) else line.end
                     parts = [(f"{{\\c{hl}}}{_escape(x)}{{\\r}}" if j == i else _escape(x)) for j, x in enumerate(shown)]
-                    events.append(f"Dialogue: 0,{_time(ws)},{_time(end)},Caption,,0,0,0,,{_wrap(parts, p['words_per_line'])}")
+                    events.append(f"Dialogue: 0,{_time(ws)},{_time(end)},Caption,,0,0,0,,{_rows(parts, line.rows)}")
             else:
                 events.append(f"Dialogue: 0,{_time(line.start)},{_time(line.end)},Caption,,0,0,0,,"
-                              f"{_wrap([_escape(x) for x in shown], p['words_per_line'])}")
+                              f"{_rows([_escape(x) for x in shown], line.rows)}")
 
     positions = {  # alignment (numpad layout), horizontal margin fraction, vertical margin fraction
         "center": (5, 0.05, 0.0), "top": (8, 0.05, 0.08), "bottom": (2, 0.05, 0.1),

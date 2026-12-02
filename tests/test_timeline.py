@@ -86,3 +86,12 @@ def test_remove_silence_never_cuts_into_words(workdir, monkeypatch):
     tl = timeline.compile_version(p)
     kept = [(s.start, s.end) for s in tl.segments]
     assert any(a < 3.2 and b >= 3.6 for a, b in kept), kept  # the soft word survives whole
+
+
+def test_kept_span_keeps_a_word_whose_first_instant_was_cut(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "cut", ranges=[[1.0, 2.02]], snap_to_words=False)  # kept part starts on the frame at 2.033
+    tl = timeline.compile_version(p)
+    span = tl.kept_span("A", 2.02, 2.5)  # a word starting 13 ms before the kept part
+    assert span is not None and abs(span[0] - 1.0) < 0.05
+    assert tl.kept_span("A", 1.2, 1.6) is None  # a word inside the cut
