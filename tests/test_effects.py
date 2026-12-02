@@ -181,3 +181,31 @@ def test_thumbnail_from_render(assets):
     assert sheets and "score" in text
     path, _ = thumbs.export(p, 1.0, aspect="16:9", text="Title", render=out)
     assert path.exists()
+
+
+def test_caption_replacements():
+    from videotoolkit.captions import _apply_replacements
+
+    words = [("known", 0, 1), ("as", 1, 2), ("a", 2, 2.2), ("LS.", 2.2, 3), ("Then", 4, 5)]
+    out = _apply_replacements(words, [("a LS", "ALS")])
+    assert [w[0] for w in out] == ["known", "as", "ALS.", "Then"]
+    assert out[2][1] == 2 and out[2][2] == 3
+
+
+def test_broll_until_follows_the_edit(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "broll", path="green.mp4", source="A", at=3.6, duration=0.5, until=4.6)
+    add(p, "cut", ranges=[[0.5, 1.5]], snap_to_words=False)
+    out = render.render(p, "preview", encoder="cpu").path
+    # 3.6-4.6 in the source plays at 2.6-3.6; the clip covers all of it, not just 0.5 s.
+    assert grab(out, 3.4)[100:260, 100:540].mean(axis=(0, 1))[1] > 200
+
+
+def test_add_media_to_existing_project(assets):
+    from videotoolkit import server
+
+    server.project_open(media=["raw/take1.mp4"])
+    out = server.project_open(project="raw/take1_edit", media=["green.mp4"])
+    assert "Added source(s) B" in out
+    p = Project.open("raw/take1_edit")
+    assert abs(timeline.compile_version(p).duration - 9.0) < 0.1  # 6 s + 3 s
