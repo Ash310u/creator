@@ -84,13 +84,16 @@ def run_with_progress(
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
         assert proc.stdout is not None
-        for line in proc.stdout:
-            if should_cancel and should_cancel():
-                proc.kill()
-                raise FFmpegError("cancelled")
-            match = _PROGRESS_TIME.match(line.strip())
-            if match and on_progress and total_seconds > 0:
-                on_progress(min(1.0, int(match.group(1)) / 1e6 / total_seconds))
+        try:
+            for line in proc.stdout:
+                if should_cancel and should_cancel():
+                    raise FFmpegError("cancelled")
+                match = _PROGRESS_TIME.match(line.strip())
+                if match and on_progress and total_seconds > 0:
+                    on_progress(min(1.0, int(match.group(1)) / 1e6 / total_seconds))
+        except BaseException:
+            proc.kill()  # stop ffmpeg if we were cancelled or anything went wrong
+            raise
         proc.wait()
         reader.join(timeout=5)
     if proc.returncode != 0:
