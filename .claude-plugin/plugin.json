@@ -1,0 +1,6 @@
+{
+  "name": "video-toolkit",
+  "version": "0.1.0",
+  "description": "Edit video with Claude: cut by transcript, remove silences, inspect shots as contact sheets, and render, all through a versioned edit recipe that never changes your footage.",
+  "keywords": ["video", "editing", "ffmpeg", "transcription"]
+}

@@ -135,7 +135,10 @@ def _type_text(schema: dict[str, Any]) -> str:
         return "one of " + ", ".join(map(str, schema["enum"]))
     t = schema.get("type", "any")
     if t == "array":
-        return f"list of {_type_text(schema.get('items', {}) or {'type': 'pair'}) if 'items' in schema else '[start, end] pairs'}"
+        items = schema.get("items") or {}
+        if "prefixItems" in items or "prefixItems" in schema:
+            return "list of [start, end] pairs, e.g. [[12.5, 14.0], [30.2, 31.0]]"
+        return f"list of {_type_text(items)}" if items else "list"
     return {"number": "number", "integer": "integer", "string": "text", "boolean": "true/false"}.get(t, t)
 
 

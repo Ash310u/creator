@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "video-toolkit": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--frozen", "--project", "${CLAUDE_PLUGIN_ROOT}", "videotoolkit-mcp"]
+    }
+  }
+}
