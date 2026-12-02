@@ -241,3 +241,10 @@ def test_anchor_trimmed_by_pause_removal_still_shows(assets):
     out = render.render(p, "preview", encoder="cpu").path
     t = tl.map_source_from("A", 2.05, 3.9) + 0.2
     assert grab(out, t)[100:260, 100:540].mean(axis=(0, 1))[1] > 200
+
+
+def test_hyphenated_fragments_join():
+    from videotoolkit.captions import _join_fragments
+
+    words = [("a", 0, 0.2), ("21", 0.2, 0.5), ("-year", 0.5, 0.9), ("-old", 0.9, 1.2), ("student", 1.2, 1.6)]
+    assert [w[0] for w in _join_fragments(words)] == ["a", "21-year-old", "student"]

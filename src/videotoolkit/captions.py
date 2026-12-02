@@ -86,6 +86,7 @@ def caption_lines(project: Project, tl: Timeline, p: dict[str, Any], max_chars: 
             a, b = span
             words.append((text, a, max(b, a + 0.05)))
     words.sort(key=lambda w: w[1])
+    words = _join_fragments(words)
     words = _apply_replacements(words, p.get("replace") or [])
 
     lines: list[Line] = []
@@ -115,6 +116,18 @@ def caption_lines(project: Project, tl: Timeline, p: dict[str, Any], max_chars: 
         if b.start - a.end < p["max_gap"]:
             a.end = b.start
     return lines
+
+
+def _join_fragments(words: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
+    """Whisper splits hyphenated words ('21', '-year', '-old'); show them as one word."""
+    out: list[tuple[str, float, float]] = []
+    for w in words:
+        if out and w[0][:1] in "-'" and len(w[0]) > 1 and w[1] - out[-1][2] < 0.15:
+            prev = out[-1]
+            out[-1] = (prev[0] + w[0], prev[1], w[2])
+        else:
+            out.append(w)
+    return out
 
 
 def _norm(word: str) -> str:
