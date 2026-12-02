@@ -396,7 +396,13 @@ def build_graph(plan: Plan, audio_only: bool = False, measured: dict[str, Any] |
             fit = (f"scale={cw}:{ch}:force_original_aspect_ratio=increase,crop={cw}:{ch}" if b["fit"] == "crop"
                    else f"scale={cw}:{ch}:force_original_aspect_ratio=decrease,pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2")
             bl, nv = g.label("br"), g.label("bo")
-            g.add(f"[{bi}:v:0]fps={plan.fps_text},{fit},setsar=1,format=yuv420p,trim=duration={dur:.6f},setpts=PTS-STARTPTS+{at:.6f}/TB[{bl}]")
+            fades = ""
+            if b.get("fade", 0) > 0:
+                f = min(b["fade"], dur / 2)
+                fades = (f",format=yuva420p,fade=t=in:st={at:.6f}:d={f:.3f}:alpha=1"
+                         f",fade=t=out:st={at + dur - f:.6f}:d={f:.3f}:alpha=1")
+            g.add(f"[{bi}:v:0]fps={plan.fps_text},{fit},setsar=1,format=yuv420p,trim=duration={dur:.6f},"
+                  f"setpts=PTS-STARTPTS+{at:.6f}/TB{fades}[{bl}]")
             g.add(f"[{cur_v}][{bl}]overlay=eof_action=pass:enable='between(t,{at:.6f},{at + dur:.6f})'[{nv}]")
             cur_v = nv
         for im in tl.effects.get("image", []):

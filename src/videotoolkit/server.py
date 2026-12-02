@@ -432,7 +432,7 @@ def check(project: str, render: str | None = None, version: int | None = None, p
 @mcp.tool(structured_output=False)
 def thumbnail(project: str, mode: str = "suggest", source: str = "A", time: float | None = None,
               count: int = 8, aspect: str = "16:9", text: str | None = None, text_color: str = "#FFFFFF",
-              text_position: str = "bottom") -> list:
+              text_position: str = "bottom", render: str | None = None) -> list:
     """Find good thumbnail frames, or export one.
 
     - mode='suggest': scores frames (sharpness, exposure, colour, a visible face) and shows the
@@ -440,17 +440,19 @@ def thumbnail(project: str, mode: str = "suggest", source: str = "A", time: floa
     - mode='export': saves the frame at `time` (source seconds) as a JPG in the project's
       thumbnails folder, cropped to `aspect` (16:9, 9:16, 1:1, 4:5) around the face, with optional
       big `text` (use \\n for a new line; text_position top, center or bottom).
+    `render` takes a file from the renders folder instead of a source, so thumbnails can come from
+    the finished edit (with its B-roll and grade); `time` is then in that file's time.
     """
     p = _open(project)
     if mode == "suggest":
-        sheets, text_out = thumbs.suggest(p, source, count)
+        sheets, text_out = thumbs.suggest(p, source, count, render=render)
         return [text_out, *[Image(path=s) for s in sheets]]
     if mode == "export":
         if time is None:
             raise ProjectError("mode='export' needs a time.")
         if text_position not in ("top", "center", "bottom"):
             raise ProjectError("text_position must be top, center or bottom.")
-        out, note = thumbs.export(p, time, source, aspect, text, text_color, text_position)
+        out, note = thumbs.export(p, time, source, aspect, text, text_color, text_position, render)
         return [f"Saved thumbnail: {out}" + (f"\nNote: {note}" if note else ""), Image(path=out)]
     raise ProjectError("mode must be 'suggest' or 'export'.")
 
