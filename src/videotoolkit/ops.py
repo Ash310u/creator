@@ -39,8 +39,11 @@ class TrimParams(Params):
 class CutParams(Params):
     source: str = Field("A", description="Source id.")
     ranges: list[tuple[float, float]] = Field(
-        ..., min_length=1, description="Ranges to remove, as [start, end] pairs in source seconds."
+        default_factory=list, description="Ranges to remove, as [start, end] pairs in source seconds. "
+        "For a single range you can give start and end instead."
     )
+    start: float | None = Field(None, ge=0, description="Start of a single range to remove (alternative to ranges).")
+    end: float | None = Field(None, gt=0, description="End of a single range to remove (alternative to ranges).")
     snap_to_words: bool = Field(
         True,
         description="Move cut edges to word boundaries so no kept word is clipped. "
@@ -50,6 +53,13 @@ class CutParams(Params):
 
     @model_validator(mode="after")
     def _ranges(self):
+        if self.start is not None or self.end is not None:
+            if self.start is None or self.end is None:
+                raise ValueError("give both start and end, or use ranges")
+            self.ranges = [*self.ranges, (self.start, self.end)]
+            self.start = self.end = None
+        if not self.ranges:
+            raise ValueError("give ranges, or start and end")
         for a, b in self.ranges:
             if a < 0 or b <= a:
                 raise ValueError(f"bad range [{a}, {b}]: need 0 <= start < end")
