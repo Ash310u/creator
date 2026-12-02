@@ -98,3 +98,16 @@ def test_export_timeline_round_trips(workdir, fmt):
 def test_server_tools_registered():
     names = {t.name for t in server._server._tool_manager.list_tools()}
     assert {"check", "thumbnail", "export_timeline"} <= names
+
+
+def test_thumbnail_suggestions_are_varied(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    clip = tmp_path / "two.mp4"
+    from conftest import make_two_shot_clip
+
+    clip.write_bytes(make_two_shot_clip(MEDIA / "two_shots.mp4").read_bytes())
+    p = Project.create([str(clip)])
+    _, text = thumbs.suggest(p, "A", count=4, interval=0.5)
+    times = [float(x) for x in re.findall(r"\((\d+\.\d+)s\)", text)]
+    assert len(times) == 2  # one per distinct shot, not four near-identical frames
+    assert min(times) < 3.0 < max(times)
