@@ -56,6 +56,7 @@ def _ass_color(hex_color: str, alpha: float = 1.0) -> str:
 
 
 def _escape(text: str) -> str:
+    text = text.replace("\\N", "\n").replace("\\n", "\n")  # accept subtitle-style line breaks typed as text
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")").replace("\n", "\\N")
 
 
@@ -211,6 +212,10 @@ def build(project: Project, tl: Timeline, canvas: tuple[int, int]) -> tuple[str 
                 warnings.append(f"Text '{t['text'][:30]}' is attached to {t['source']} {t['at']:.2f}s, which was cut, so it isn't shown.")
                 continue
             t = {**t, "start": start}
+            if t.get("until") is not None:
+                end = tl.map_source_until(t["source"], t["until"])
+                if end is not None and end > start:
+                    t["duration"] = end - start
         if t["start"] >= tl.duration:
             warnings.append(f"Text '{t['text'][:30]}' starts after the video ends ({tl.duration:.1f}s), so it won't show.")
             continue

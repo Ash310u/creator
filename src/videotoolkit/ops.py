@@ -165,11 +165,13 @@ class CaptionParams(Params):
 
 
 class TextParams(Params):
-    text: str = Field(..., min_length=1, max_length=300, description="The text to show. Use \\n for a new line.")
+    text: str = Field(..., min_length=1, max_length=300, description="The text to show. Use a newline (or \\N) for a new line.")
     start: float = Field(0, ge=0, description="When it appears, in output seconds (time in the edited video).")
     source: str = Field("A", description="Source for 'at'.")
     at: float | None = Field(None, ge=0, description="Attach the text to this source time instead of 'start', so it stays with that moment "
                              "after other edits (and disappears if that moment is cut).")
+    until: float | None = Field(None, gt=0, description="With 'at': source time the text stays until, so its length follows the edit. "
+                                "Overrides duration.")
     duration: float = Field(3, ge=0.2, le=3600, description="How long it stays (seconds).")
     position: Literal["center", "top", "bottom", "lower_third", "top_left", "top_right", "bottom_left", "bottom_right"] = Field("center", description="Where it sits.")
     font_size: float = Field(0.08, ge=0.02, le=0.3, description="Text height as a fraction of the video height.")

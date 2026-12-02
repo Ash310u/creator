@@ -85,6 +85,14 @@ class Timeline:
                 return seg.out_start + (t - seg.start) / seg.speed
         return None
 
+    def map_source_until(self, sid: str, t: float) -> float | None:
+        """Output time of source time `t`; if it was cut, the end of the last kept part before it."""
+        mapped = self.map_source(sid, t)
+        if mapped is not None:
+            return mapped
+        before = [s.out_end for s in self.segments if s.source == sid and s.end <= t]
+        return max(before) if before else None
+
     def kept_span(self, sid: str, start: float, end: float) -> tuple[float, float] | None:
         """Output start and end of a source interval whose middle survives the edit, else None."""
         mid = (start + end) / 2

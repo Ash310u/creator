@@ -209,3 +209,23 @@ def test_add_media_to_existing_project(assets):
     assert "Added source(s) B" in out
     p = Project.open("raw/take1_edit")
     assert abs(timeline.compile_version(p).duration - 9.0) < 0.1  # 6 s + 3 s
+
+
+def test_text_until_and_typed_line_breaks(assets):
+    from videotoolkit import captions
+
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "text", text="TITLE\\N2026", at=1.0, until=2.0)
+    add(p, "cut", ranges=[[1.5, 1.8]], snap_to_words=False)
+    tl = timeline.compile_version(p)
+    ass, _ = captions.build(p, tl, (640, 360))
+    line = next(x for x in ass.splitlines() if "TITLE" in x)
+    assert "TITLE\\N2026" in line and "\\\\" not in line
+    assert "0:00:01.00,0:00:01.7" in line  # 1.0-2.0 s minus the 0.3 s cut
+
+
+def test_until_falls_back_to_last_kept_moment(assets):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "cut", ranges=[[5.0, 6.0]], snap_to_words=False)
+    tl = timeline.compile_version(p)
+    assert abs(tl.map_source_until("A", 5.5) - 5.0) < 0.04
