@@ -155,7 +155,7 @@ def test_text_attached_to_source_moment_follows_cuts(assets):
 
     p = Project.create(["raw/take1.mp4"])
     add(p, "text", text="Here", at=4.0, duration=1)
-    add(p, "text", text="Gone", at=1.2, duration=1)
+    add(p, "text", text="Gone", at=1.2, duration=0.5)  # its whole window (1.2-1.7) is cut
     add(p, "cut", ranges=[[1.0, 2.0]], snap_to_words=False)
     tl = timeline.compile_version(p)
     ass, warnings = captions.build(p, tl, (640, 360))
