@@ -1,0 +1,71 @@
+import pytest
+
+from videotoolkit import ops, recipe, timeline
+from videotoolkit.project import Project, ProjectError
+from videotoolkit.recipe import Change
+
+
+def add(p, op, **params):
+    v, _ = recipe.apply(p, [Change(action="add", op=op, params=params)], based_on=p.data.current_version)
+    return v
+
+
+def test_no_steps_plays_everything(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    tl = timeline.compile_version(p)
+    assert len(tl.segments) == 1 and abs(tl.duration - 6.0) < 0.05
+
+
+def test_trim_and_cut_on_frame_grid(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    add(p, "trim", source="A", start=0.5, end=5.5)
+    add(p, "cut", source="A", ranges=[[1.01, 2.0]], snap_to_words=False)
+    tl = timeline.compile_version(p)
+    assert [(s.start, s.end) for s in tl.segments] == [(0.5, 1.0), (2.0, 5.5)]
+    for s in tl.segments:  # every edge is a whole frame at 30 fps
+        assert abs(s.start * 30 - round(s.start * 30)) < 1e-6
+        assert abs(s.end * 30 - round(s.end * 30)) < 1e-6
+
+
+def test_remove_silence_with_preset_and_tweak(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    v = add(p, "remove_silence", preset="natural", threshold_db=-40)
+    tl = timeline.compile_version(p)
+    assert len(tl.segments) == 2
+    assert abs(tl.duration - (6.0 - (1.5 - 2 * 0.15))) < 0.1
+
+    # Tweak one number: more padding keeps more of the pause.
+    step_id = v.steps[0].id
+    recipe.apply(p, [Change(action="update", step_id=step_id, params={"padding": 0.5})], based_on=v.version)
+    assert timeline.compile_version(p).duration > tl.duration + 0.5
+
+    # Undo by restoring the earlier version.
+    p.restore(v.version)
+    assert abs(timeline.compile_version(p).duration - tl.duration) < 1e-6
+
+
+def test_snap_to_words():
+    words = [["Hello", 0.0, 0.4], ["um", 0.5, 0.7], ["world", 0.8, 1.2]]
+    # A sloppy cut around "um" that clips the edges of both neighbours.
+    assert timeline.snap_to_words(0.35, 0.85, words) == (0.4, 0.8)
+    # A cut covering most of "world" removes all of it.
+    assert timeline.snap_to_words(0.9, 1.3, words) == (0.8, 1.3)
+
+
+def test_validation_errors_are_readable(workdir):
+    p = Project.create(["raw/take1.mp4"])
+    with pytest.raises(ops.OpError, match="min_silence"):
+        add(p, "remove_silence", min_silence=50)
+    with pytest.raises(ops.OpError, match="no preset"):
+        add(p, "remove_silence", preset="extreme")
+    with pytest.raises(ProjectError, match="Unknown source"):
+        add(p, "trim", source="Z", start=1)
+    with pytest.raises(ops.OpError, match="Unknown operation"):
+        add(p, "explode")
+
+
+def test_list_options_text():
+    text = ops.describe("remove_silence")
+    assert "min_silence" in text and "range 0.1 to 10" in text and "default 0.6" in text
+    assert "jumpcut" in text
+    assert "remove_silence" in ops.overview()
