@@ -16,6 +16,8 @@ from PIL import Image, ImageDraw
 from . import analysis, faces, ffmpeg, frames
 from .project import Project, ProjectError
 
+SIMILAR = 18.0  # mean grey-level difference below which two candidate frames count as the same shot
+
 SIZES = {"16:9": (1280, 720), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 
 
@@ -73,15 +75,26 @@ def suggest(project: Project, source: str = "A", count: int = 8, interval: float
         picks = [frames.Pick(round(step * (i + 0.5), 3), "") for i in range(int(info.duration / step))]
     else:
         picks = frames.overview_times(analysis.shots(project, source), interval)[:80]
+    import cv2
+
     scored = []
     for p in picks:
         try:
-            s, parts = score(_grab(path, p.time, 480))
+            rgb = _grab(path, p.time, 480)
         except ProjectError:
             continue
-        scored.append((s, p.time, parts))
-    scored.sort(reverse=True)
-    best = scored[:count]
+        s, parts = score(rgb)
+        tiny = cv2.resize(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), (32, 18), interpolation=cv2.INTER_AREA).astype(float)
+        scored.append((s, p.time, parts, tiny))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    # Prefer variety: skip frames that look almost the same as one already chosen.
+    best: list = []
+    for cand in scored:
+        if all(np.abs(cand[3] - b[3]).mean() > SIMILAR for b in best):
+            best.append(cand)
+        if len(best) == count:
+            break
+    best = [b[:3] for b in best]
     labelled = [frames.Pick(t, f"#{n} {s:.2f}") for n, (s, t, _) in enumerate(best, start=1)]
     sheets = frames.make_sheets(path, info, labelled, project.frames_dir(), f"{label}-thumbnail-candidates")
     lines = [f"Best {len(best)} of {len(scored)} candidate frames (score 0-1: sharpness, exposure, colour, face):"]
