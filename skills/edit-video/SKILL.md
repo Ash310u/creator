@@ -66,3 +66,4 @@ The `video-toolkit` MCP tools edit video through a **recipe**: a list of steps w
 - Only add music, B-roll or images the user supplied. Remind them they need the rights to use them.
 - Renders go to the project's `renders/` folder and never overwrite earlier files.
 - Tell the user briefly what you changed, with times. They can't see the edit unless they open the file.
+- Report each file's resolution from the render result, not from the preset name: presets never enlarge footage.

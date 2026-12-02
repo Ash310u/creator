@@ -85,6 +85,15 @@ class Timeline:
                 return seg.out_start + (t - seg.start) / seg.speed
         return None
 
+    def kept_span(self, sid: str, start: float, end: float) -> tuple[float, float] | None:
+        """Output start and end of a source interval whose middle survives the edit, else None."""
+        mid = (start + end) / 2
+        for seg in self.segments:
+            if seg.source == sid and seg.start <= mid < seg.end:
+                a, b = max(start, seg.start), min(end, seg.end)
+                return seg.out_start + (a - seg.start) / seg.speed, seg.out_start + (b - seg.start) / seg.speed
+        return None
+
     def map_output(self, t: float) -> tuple[str, float] | None:
         """Source and source time playing at output time `t`."""
         for seg in reversed(self.segments):

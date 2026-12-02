@@ -75,15 +75,14 @@ class RenderResult(BaseModel):
     warnings: list[str]
 
     def summary(self) -> str:
+        size = f"{self.width}x{self.height}" + (f" ({self.note})" if self.note else "")
         text = (
             f"Rendered version {self.version} with preset '{self.preset}': {self.path}\n"
-            f"{self.duration:.2f}s, {self.width}x{self.height}, {self.size_mb:.1f} MB, "
+            f"Resolution {size}. {self.duration:.2f}s, {self.size_mb:.1f} MB, "
             f"encoder {self.encoder}, took {self.seconds_taken:.1f}s"
         )
         if self.loudness_target is not None:
             text += f", loudness normalised to {self.loudness_target:g} LUFS"
-        if self.note:
-            text += f"\nNote: {self.note}"
         if self.warnings:
             text += "\nWarnings:\n" + "\n".join(f"- {w}" for w in self.warnings)
         return text
@@ -569,7 +568,7 @@ def render(
 
 def _size_note(preset: Preset, canvas: tuple[int, int]) -> str | None:
     if preset.aspect == "source" and preset.size and max(canvas) < max(preset.size):
-        return f"Output is {canvas[0]}x{canvas[1]}, the footage's own resolution; presets never enlarge footage."
+        return f"the footage's own resolution: presets never enlarge, so this is not {preset.size[0]}x{preset.size[1]}"
     return None
 
 
