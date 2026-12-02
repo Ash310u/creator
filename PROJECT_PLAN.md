@@ -199,7 +199,7 @@ Sampling is by **time, not frame count**, so 30 fps, 60 fps and variable-frame-r
 | PySceneDetect | BSD-3 | Scene detection |
 | TransNetV2 | MIT code; weights not checked | Detecting dissolves and wipes; optional |
 | librosa | Licence not checked yet | Beat detection |
-| MediaPipe | Apache-2.0 | Face tracking for vertical reframing |
+| OpenCV YuNet (replaced MediaPipe) | MIT | Face tracking for vertical reframing and thumbnails |
 | [HyperFrames](https://github.com/heygen-com/hyperframes) | Apache-2.0 | Animated titles and captions |
 | OpenTimelineIO | Apache-2.0 | Export to editing apps |
 | MCP Python SDK | MIT | The tool server |
