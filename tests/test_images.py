@@ -73,3 +73,28 @@ def test_one_source_failing_is_reported_not_fatal(workdir, monkeypatch):
     monkeypatch.setattr(images, "_get", lambda url, timeout=20: _jpeg())
     text, _ = images.search("galaxy")
     assert "openverse unavailable" in text and "Galaxy" in text
+
+
+def test_several_queries_one_sheet_and_failed_download_is_reported(workdir, fake_web, monkeypatch):
+    text, sheet = images.search(["galaxy", "nebula"], count=6)
+    assert "'galaxy', 'nebula'" in text and sheet.exists()
+    assert text.count("Galaxy - nasa") == 1  # duplicates across queries are dropped
+
+    def flaky(url, timeout=20):
+        if "PIA1" in url:
+            raise images.urllib.error.URLError("timed out")
+        return _jpeg()
+
+    monkeypatch.setattr(images, "_get", flaky)
+    out = images.download([1, 2], ["galaxy", "free"])
+    assert "Couldn't download" in out and "timed out" in out and "free.jpg" in out
+
+
+def test_wikimedia_downloads_a_jpeg_rendition_of_huge_or_tiff_originals(monkeypatch):
+    page = {"query": {"pages": {"1": {"index": 1, "title": "File:Big.tif", "imageinfo": [{
+        "url": "https://upload/x/Big.tif", "thumburl": "https://upload/thumb/x/Big.tif/lossy-page1-320px-Big.tif.jpg",
+        "descriptionurl": "https://w/File:Big.tif", "width": 7000, "height": 3500,
+        "extmetadata": {"LicenseShortName": {"value": "CC BY 4.0"}}}]}}}}
+    monkeypatch.setattr(images, "_get_json", lambda url: page)
+    c = images.search_wikimedia("big", 5)[0]
+    assert c.full.endswith("lossy-page1-3840px-Big.tif.jpg") and (c.width, c.height) == (3840, 1920)

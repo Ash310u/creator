@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import analysis, faces, ffmpeg, frames
+from . import analysis, faces, ffmpeg, frames, stills
 from .project import Project, ProjectError
 
 SIMILAR = 18.0  # mean grey-level difference below which two candidate frames count as the same shot
@@ -22,6 +22,12 @@ SIZES = {"16:9": (1280, 720), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": 
 
 
 def _grab(path: str, t: float, width: int | None = None) -> np.ndarray:
+    if stills.is_image(path):  # a still image: no seeking
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            if width:
+                im = im.resize((width, max(2, round(im.height * width / im.width))))
+            return np.array(im)
     vf = ["-vf", f"scale={width}:-2"] if width else []
     proc = subprocess.run(
         [ffmpeg.binary("ffmpeg"), "-hide_banner", "-loglevel", "error", *ffmpeg.PROTOCOLS, "-ss", f"{t:.3f}", "-i", path,
@@ -131,7 +137,7 @@ def export(project: Project, time: float, source: str = "A", aspect: str = "16:9
         draw = ImageDraw.Draw(img)
         size = th // 9 if aspect == "16:9" else th // 14
         font = frames._font(size)
-        lines = text.upper().split("\n")
+        lines = text.replace("\\N", "\n").replace("\\n", "\n").upper().split("\n")
         heights = [draw.textbbox((0, 0), line, font=font)[3] for line in lines]
         total = sum(heights) + (len(lines) - 1) * size // 4
         top = {"top": th * 0.06, "center": (th - total) / 2, "bottom": th - total - th * 0.08}[text_position]
