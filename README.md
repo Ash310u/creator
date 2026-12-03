@@ -26,6 +26,19 @@ Status: **phases 1 and 2 done** (base and editing toolkit). See [PROJECT_PLAN.md
 | `export_timeline` | FCPXML (Final Cut, Resolve), Premiere XML or OTIO, plus an SRT of the captions |
 | `get_job` | Checks or cancels a background render or analysis |
 
+**One-call tools** (each does a whole job, so Claude needs far fewer steps):
+
+| Tool | What it does |
+|---|---|
+| `build_from_script` | A whole edit from a narration script: `[image:]`, `[video:]`, `[chapter:]`, `[title:]` and `[end]` markers are placed on their words, with cross-dissolves; captions use the script's spelling |
+| `style` | Applies a whole look (pacing, grade, captions, music, fades, loudness): `documentary`, `shorts_bold`, `podcast_clip`, `ugc_ad`, `clean`, or a saved one |
+| `review` | Renders a preview, checks it, returns one contact sheet of problem moments and visual changes, and renders the final presets if nothing is wrong |
+| `create_asset` | Narration (Kokoro voices), an original music bed, or an end card |
+| `find_images` | Searches NASA, Wikimedia Commons and Openverse for public-domain, CC0 and CC BY images; downloads picks and records credits |
+| `project_status` | A short summary of a project, so a fresh session can continue |
+
+Photos used as B-roll get a slow, face-aimed pan-and-zoom. The plugin also ships a `video-researcher` agent (Haiku) that returns a short research brief.
+
 ### Edit operations
 
 | Group | Operations (presets) |
