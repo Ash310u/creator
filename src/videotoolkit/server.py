@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __version__, analysis, assets as assets_mod, ffmpeg, frames as frames_mod, ops, paths, recipe, render as render_mod, thumbs, timeline
+from . import __version__, analysis, assets as assets_mod, images as images_mod, ffmpeg, frames as frames_mod, ops, paths, recipe, render as render_mod, thumbs, timeline
 from . import check as check_mod, export as export_mod, review as review_mod, script as script_mod, style as style_mod, status as status_mod
 from .frames import fmt_time
 from .jobs import Job, JobManager
@@ -533,6 +533,32 @@ def create_asset(kind: str, text: str | None = None, script_file: str | None = N
 
     job = JOBS.start("create_asset", kind, work)
     return _wait(job, wait_seconds)
+
+
+@mcp.tool(structured_output=False)
+def find_images(query: str | None = None, action: str = "search", picks: list[int] | None = None,
+                names: list[str] | None = None, dest: str = "assets/images", sources: list[str] | None = None,
+                licences: list[str] | None = None, count: int = 12, min_width: int = 1000) -> list:
+    """Find images you may use in a video, and download the chosen ones with their credits.
+
+    - action='search': searches NASA, Wikimedia Commons and Openverse (`sources`) for `query`
+      and keeps only public domain (pd), CC0 and CC BY (by) images: never share-alike,
+      non-commercial or no-derivatives. Returns a numbered list and one contact sheet.
+    - action='download': saves `picks` (numbers from the last search in `dest`) as `names`
+      (e.g. ["starchild", "lecture"]) into `dest`, and records credits in dest/credits.json.
+      CC BY images must be credited (end card or description); the reply lists the lines.
+    Saved names can be used directly in build_from_script markers with assets_dir=dest.
+    """
+    if action == "search":
+        if not query:
+            raise ProjectError("action='search' needs a query.")
+        text, sheet = images_mod.search(query, dest, sources, licences, count, min_width)
+        return [text] + ([Image(path=str(sheet))] if sheet else [])
+    if action == "download":
+        if not picks:
+            raise ProjectError("action='download' needs picks (numbers from the last search).")
+        return [images_mod.download(picks, names, dest)]
+    raise ProjectError("action must be 'search' or 'download'.")
 
 
 @mcp.tool(structured_output=False)
