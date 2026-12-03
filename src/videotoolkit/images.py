@@ -12,6 +12,8 @@ import html
 import json
 import math
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +31,8 @@ UA = {"User-Agent": "video-toolkit/0.1 (Claude Code video editing plugin)"}
 SOURCES = ["nasa", "wikimedia", "openverse"]
 LICENCES = ["pd", "cc0", "by"]
 TILE = (320, 200)
+FULL_WIDTH = 3840  # largest width downloaded
+WIKI_WIDTHS = [960, 1280, 1920, 3840]  # Wikimedia serves only standard thumbnail widths
 
 
 @dataclass
@@ -50,8 +54,16 @@ class Candidate:
 
 
 def _get(url: str, timeout: float = 20) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-        return r.read()
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 503) and attempt < 2:  # rate limited: wait and try again
+                time.sleep(2 + 3 * attempt)
+                continue
+            raise
+    raise AssertionError("unreachable")
 
 
 def _get_json(url: str) -> Any:
@@ -111,9 +123,17 @@ def search_wikimedia(query: str, limit: int) -> list[Candidate]:
         if not lic:
             continue
         title = _plain(meta.get("ObjectName", {}).get("value", "")) or p["title"].removeprefix("File:").rsplit(".", 1)[0]
+        full, w, h = info.get("url", ""), info.get("width"), info.get("height")
+        thumb = info.get("thumburl", full)
+        big_or_odd = (w or 0) > FULL_WIDTH or not full.lower().endswith((".jpg", ".jpeg", ".png"))
+        if big_or_odd and re.search(r"/(?:lossy-|lossless-)?(?:page\d+-)?\d+px-", thumb):
+            # Ask Wikimedia for a JPEG rendition at the largest standard width that fits.
+            target = max([x for x in WIKI_WIDTHS if x <= min(FULL_WIDTH, w or FULL_WIDTH)] or [WIKI_WIDTHS[0]])
+            full = re.sub(r"/((?:lossy-|lossless-)?(?:page\d+-)?)\d+px-", rf"/\g<1>{target}px-", thumb)
+            if w and h:
+                w, h = target, round(h * target / w)
         out.append(Candidate("wikimedia", title, lic, name, _plain(meta.get("Artist", {}).get("value", ""))[:120],
-                             info.get("descriptionurl", ""), info.get("thumburl", info.get("url", "")), info.get("url", ""),
-                             info.get("width"), info.get("height")))
+                             info.get("descriptionurl", ""), thumb, full, w, h))
         if len(out) >= limit:
             break
     return out
@@ -141,18 +161,34 @@ def _state_file(dest: Path) -> Path:
     return dest / ".find_images.json"
 
 
-def search(query: str, dest: str = "assets/images", sources: list[str] | None = None,
+def search(query: str | list[str], dest: str = "assets/images", sources: list[str] | None = None,
            licences: list[str] | None = None, count: int = 12, min_width: int = 1000) -> tuple[str, Path | None]:
+    """Search one query, or several at once (`count` results per query, one numbered sheet)."""
+    queries = [query] if isinstance(query, str) else list(query)
+    if not queries or len(queries) > 8:
+        raise ProjectError("Give 1 to 8 queries.")
+    found: list[Candidate] = []
+    notes: list[str] = []
+    for q in queries:
+        got, n = _search_one(q, sources, licences, min(count, max(4, 32 // len(queries))), min_width)
+        seen = {_norm_title(c.title) for c in found}
+        found += [c for c in got if _norm_title(c.title) not in seen]
+        notes += n
+    return _present(queries, found, notes, dest, licences or LICENCES)
+
+
+def _norm_title(title: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", title.lower())[:50]
+
+
+def _search_one(query: str, sources: list[str] | None, licences: list[str] | None, count: int,
+                min_width: int) -> tuple[list[Candidate], list[str]]:
     sources = sources or SOURCES
     licences = licences or LICENCES
     if bad := [s for s in sources if s not in SEARCHERS]:
         raise ProjectError(f"Unknown source(s) {bad}. Sources: {', '.join(SOURCES)}")
     if bad := [x for x in licences if x not in LICENCES]:
         raise ProjectError(f"Unknown licence(s) {bad}. Use pd, cc0, by.")
-    count = max(1, min(count, 32))
-    folder = paths.resolve(dest)
-    folder.mkdir(parents=True, exist_ok=True)
-
     found: list[Candidate] = []
     notes = []
     per = math.ceil(count * 1.5 / len(sources)) + 2
@@ -172,7 +208,20 @@ def search(query: str, dest: str = "assets/images", sources: list[str] | None = 
                 c = results[s][i]
                 if c.licence in licences and (c.width is None or c.width >= min_width):
                     found.append(c)
-    found = found[:count]
+    seen: set[str] = set()
+    unique: list[Candidate] = []
+    for c in found:  # the same picture is often on several sites
+        if _norm_title(c.title) not in seen:
+            seen.add(_norm_title(c.title))
+            unique.append(c)
+    return unique[:count], notes
+
+
+def _present(queries: list[str], found: list[Candidate], notes: list[str], dest: str,
+             licences: list[str]) -> tuple[str, Path | None]:
+    found = found[:32]
+    folder = paths.resolve(dest)
+    folder.mkdir(parents=True, exist_ok=True)
     if not found:
         return "No usable images found" + (f" ({'; '.join(notes)})" if notes else "") + ". Try other words.", None
 
@@ -201,9 +250,10 @@ def search(query: str, dest: str = "assets/images", sources: list[str] | None = 
         draw.text((x + 4, y + 4), label, font=font, fill=(255, 235, 0))
     sheet_path = folder / ".find_images_sheet.jpg"
     sheet.save(sheet_path, quality=80)
-    _state_file(folder).write_text(json.dumps({"query": query, "candidates": [asdict(c) for c in found]}, indent=1))
+    _state_file(folder).write_text(json.dumps({"query": queries, "candidates": [asdict(c) for c in found]}, indent=1))
 
-    lines = [f"{len(found)} image(s) for '{query}' (licences: {', '.join(licences)}). Pick with action='download'."]
+    lines = [f"{len(found)} image(s) for {', '.join(repr(q) for q in queries)} (licences: {', '.join(licences)}). "
+             "Pick with action='download'."]
     for i, c in enumerate(found, start=1):
         size = f"{c.width}x{c.height}" if c.width else "size unknown"
         lines.append(f"{i}. {c.title[:70]} - {c.source}, {c.licence_name}, {size}")
@@ -226,12 +276,17 @@ def download(picks: list[int], names: list[str] | None = None, dest: str = "asse
         raise ProjectError("Give one name per pick, or no names.")
     credits_file = folder / "credits.json"
     credits = json.loads(credits_file.read_text()) if credits_file.exists() else {}
-    lines = []
+    lines: list[str] = []
+    failed: list[str] = []
     for k, n in enumerate(picks):
         if not 1 <= n <= len(cands):
             raise ProjectError(f"Pick {n} is not in the last search (1-{len(cands)}).")
         c = cands[n - 1]
-        data = _get(c.full, timeout=60)
+        try:
+            data = _get(c.full, timeout=90)
+        except (OSError, urllib.error.URLError) as exc:  # one failure shouldn't lose the others
+            failed.append(f"{n} ({c.title[:40]}): {getattr(exc, 'reason', None) or exc}")
+            continue
         ext = Path(urllib.parse.urlparse(c.full).path).suffix.lower() or ".jpg"
         name = _slug(names[k]) if names else _slug(c.title)
         target = folder / f"{name}{ext}"
@@ -250,6 +305,8 @@ def download(picks: list[int], names: list[str] | None = None, dest: str = "asse
                                 "credit": c.credit(), "credit_required": c.licence == "by"}
         lines.append(f"{target.name} ({size}): {c.licence_name}" + (" - credit required" if c.licence == "by" else ""))
     credits_file.write_text(json.dumps(credits, indent=1))
+    if failed:
+        lines.append("Couldn't download (try again, or pick another): " + "; ".join(failed))
     need = [v["credit"] for v in credits.values() if v["credit_required"]]
     lines.append(f"Credits saved to {credits_file}." + (" Credit lines to show (end card or description):\n- " + "\n- ".join(need) if need else ""))
     return "\n".join(lines)

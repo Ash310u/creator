@@ -40,3 +40,13 @@ def test_auto_motion_alternates_and_clips_are_cached(workdir):
     b = stills.make_clip(p, str(photo), (320, 180), 1.0, 30.0, "pan_left", 0.2)
     assert a == b and a.exists()
     assert render.media.inspect(a).duration > 0.9
+
+
+def test_thumbnail_from_a_still_image_source(workdir):
+    from videotoolkit import thumbs
+
+    photo = _photo(workdir)
+    p = Project.create([str(photo)], project_dir=str(workdir / "thumb_edit"))
+    out, _ = thumbs.export(p, 0, "A", "16:9", "Big title\\nsecond line")
+    with Image.open(out) as im:
+        assert im.size == (1280, 720)

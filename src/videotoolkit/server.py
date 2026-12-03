@@ -10,6 +10,7 @@ import functools
 import os
 import shutil
 import statistics
+import urllib.error
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -37,7 +38,7 @@ JOBS = JobManager()
 # Errors Claude can act on. Their message is passed through; anything else is a crash and the
 # SDK hides its details from the client.
 EXPECTED_ERRORS = (ProjectError, ops.OpError, paths.PathNotAllowed, FileNotFoundError, ffmpeg.FFmpegError,
-                   KeyError, ValueError)
+                   KeyError, ValueError, urllib.error.URLError, TimeoutError, ConnectionError)
 F = TypeVar("F", bound=Callable[..., Any])
 
 
@@ -539,7 +540,7 @@ def create_asset(kind: str, text: str | None = None, script_file: str | None = N
 
 
 @mcp.tool(structured_output=False)
-def find_images(query: str | None = None, action: str = "search", picks: list[int] | None = None,
+def find_images(query: str | list[str] | None = None, action: str = "search", picks: list[int] | None = None,
                 names: list[str] | None = None, dest: str = "assets/images", sources: list[str] | None = None,
                 licences: list[str] | None = None, count: int = 12, min_width: int = 1000) -> list:
     """Find images you may use in a video, and download the chosen ones with their credits.
@@ -547,9 +548,11 @@ def find_images(query: str | None = None, action: str = "search", picks: list[in
     - action='search': searches NASA, Wikimedia Commons and Openverse (`sources`) for `query`
       and keeps only public domain (pd), CC0 and CC BY (by) images: never share-alike,
       non-commercial or no-derivatives. Returns a numbered list and one contact sheet.
+      `query` can be a list of up to 8 searches (e.g. one per scene): one call, one sheet.
     - action='download': saves `picks` (numbers from the last search in `dest`) as `names`
       (e.g. ["starchild", "lecture"]) into `dest`, and records credits in dest/credits.json.
       CC BY images must be credited (end card or description); the reply lists the lines.
+      Download all picks in one call; any that fail are listed and the rest are kept.
     Saved names can be used directly in build_from_script markers with assets_dir=dest.
     """
     if action == "search":
