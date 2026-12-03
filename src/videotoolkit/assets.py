@@ -40,6 +40,7 @@ VOICES = {
     "am_michael": "American male", "am_adam": "American male, deeper",
 }
 MOODS = ["calm", "uplifting", "tense", "warm"]
+CARD_BACKGROUND = "#1C2230"  # dark navy: reads as a designed card, and isn't flagged as black video
 
 
 def unique(path: Path) -> Path:
@@ -219,7 +220,7 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font, width: int) -> list[str]:
 
 
 def end_card(title: str, subtitle: str = "", small: str = "", duration: float = 6.0, size: tuple[int, int] = (1920, 1080),
-             background: str = "#000000", color: str = "#FFFFFF", image: str | None = None, out: str | None = None) -> Path:
+             background: str = CARD_BACKGROUND, color: str = "#FFFFFF", image: str | None = None, out: str | None = None) -> Path:
     """A still card as a silent video: big title, subtitle and small print (credits), centred."""
     if not 1 <= duration <= 60:
         raise ProjectError("duration must be between 1 and 60 seconds.")

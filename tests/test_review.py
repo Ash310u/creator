@@ -43,3 +43,15 @@ def test_project_status_and_paged_recipe(workdir):
     assert "page 1 of 2" in page1 and "t39" in page1 and "t40" not in page1
     assert "t44" in recipe.describe_version(p.load_version(), page=2)
     assert "t3" in recipe.describe_version(p.load_version(), op="text", page=1)
+
+
+def test_dark_end_card_is_a_note_not_a_problem(workdir):
+    import subprocess
+
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=3",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "3", "-c:v", "libx264", "-c:a", "aac",
+                    str(workdir / "raw" / "card.mp4")], check=True)
+    p = Project.create(["raw/take1.mp4", "raw/card.mp4"])
+    add(p, "remove_silence", threshold_db=-40)
+    res = review.run(p, "preview", encoder="cpu")
+    assert "PASS" in res.text and "silent clip B" in res.text, res.text

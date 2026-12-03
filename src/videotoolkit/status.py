@@ -42,8 +42,8 @@ def summary(project: Project) -> str:
         latest_rendered = max(nums, default=0)
 
     todo = []
-    if not all(has_transcript.values()):
-        todo.append("analyze the sources without a transcript")
+    if not any(has_transcript.values()):
+        todo.append("analyze the sources (no transcript yet)")
     if not steps:
         todo.append("build the edit (build_from_script, style, or edit)")
     elif latest_rendered < ver.version:

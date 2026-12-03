@@ -118,3 +118,17 @@ def test_render_file_accepts_bare_name(workdir):
     assert p.render_file(os.path.basename(out.path)) == __import__("pathlib").Path(out.path)
     with pytest.raises(ProjectError):
         p.render_file("../../raw/take1.mp4")
+
+
+def test_remove_silence_keeps_a_silent_clip_whole(workdir):
+    import subprocess
+
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=3",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "3", "-c:v", "libx264", "-c:a", "aac",
+                    str(workdir / "raw" / "card.mp4")], check=True)
+    p = Project.create(["raw/take1.mp4", "raw/card.mp4"])
+    add(p, "remove_silence", threshold_db=-40)
+    tl = timeline.compile_version(p)
+    card = [s for s in tl.segments if s.source == "B"]
+    assert len(card) == 1 and card[0].duration > 2.9  # the end card survives
+    assert sum(s.duration for s in tl.segments if s.source == "A") < 5.5  # the pause in A is still removed
