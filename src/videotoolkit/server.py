@@ -17,7 +17,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__, analysis, ffmpeg, frames as frames_mod, ops, paths, recipe, render as render_mod, thumbs, timeline
-from . import check as check_mod, export as export_mod
+from . import check as check_mod, export as export_mod, script as script_mod, style as style_mod
 from .frames import fmt_time
 from .jobs import Job, JobManager
 from .project import Project, ProjectError
@@ -64,6 +64,7 @@ class _Tools:
 
 mcp = _Tools()
 MAX_SHEETS_PER_CALL = 4
+MAX_WAIT = 300  # seconds a tool may wait for its job; waiting here is cheaper than Claude checking back
 
 
 def _open(project: str) -> Project:
@@ -71,7 +72,7 @@ def _open(project: str) -> Project:
 
 
 def _wait(job: Job, seconds: float) -> str:
-    JOBS.wait(job, min(max(seconds, 0), 50))
+    JOBS.wait(job, min(max(seconds, 0), MAX_WAIT))
     if job.status == "done":
         result = job.result
         return result.summary() if hasattr(result, "summary") else str(result)
@@ -173,7 +174,7 @@ def analyze(
     language: str | None = None,
     silence_db: float = -35.0,
     silence_min: float = 0.5,
-    wait_seconds: float = 30,
+    wait_seconds: float = 120,
 ) -> str:
     """Analyse footage: silences, loudness, shots (cuts) and a word-timed transcript.
 
@@ -335,7 +336,9 @@ def _timeline_text(p: Project, version=None) -> str:
     tl = timeline.compile_version(p, version)
     text = f"Result: {tl.summary()} (sources total {sum(s.info.duration for s in p.data.sources.values()):.2f}s)"
     if tl.warnings:
-        text += "\nWarnings:\n" + "\n".join(f"- {w}" for w in tl.warnings)
+        text += "\nWarnings:\n" + "\n".join(f"- {w}" for w in tl.warnings[:5])
+        if len(tl.warnings) > 5:
+            text += f"\n- ... {len(tl.warnings) - 5} more (see check)"
     return text
 
 
@@ -377,6 +380,72 @@ def edit(project: str, changes: list[recipe.Change], based_on_version: int, note
 
 
 @mcp.tool()
+def style(action: str = "list", project: str | None = None, name: str | None = None, music: str | None = None,
+          overrides: dict[str, dict[str, Any]] | None = None, summary: str = "", version: int | None = None) -> str:
+    """Apply a whole look in one step, or save a project's look for reuse.
+
+    - action='list': built-in and saved styles.
+    - action='apply': adds or replaces the style's steps (pacing, colour, captions, music, fades,
+      loudness, reframing) as one new version. `music` is the music file to use, if the style has
+      music. `overrides` tweaks single operations, e.g. {"captions": {"color": "#FFD400"}}.
+      Applying another style replaces the previous one.
+    - action='save': saves the look of the current (or given) `version` as style `name`.
+    """
+    if action == "list":
+        return style_mod.describe_all()
+    if not project or not name:
+        raise ProjectError("'apply' and 'save' need a project and a style name.")
+    p = _open(project)
+    if action == "apply":
+        v, log = style_mod.apply(p, name, music, overrides)
+        return f"Saved version {v.version}: style '{name}': " + "; ".join(log) + ".\n" + _timeline_text(p, v)
+    if action == "save":
+        f = style_mod.save(p, name, summary, version)
+        return f"Saved style '{name}' to {f}. Apply it to any project with style(action='apply', name='{name}')."
+    raise ProjectError("action must be 'list', 'apply' or 'save'.")
+
+
+@mcp.tool()
+def build_from_script(project: str, script: str | None = None, script_file: str | None = None, source: str = "A",
+                      assets_dir: str | None = None, style: str | None = None, music: str | None = None,
+                      overrides: dict[str, dict[str, Any]] | None = None, dissolve: float = 0.5,
+                      chapter_seconds: float = 4.0, chapter_style: str = "label", motion_amount: float = 0.15,
+                      transcribe_model: str = "small", wait_seconds: float = 120) -> str:
+    """Build a whole edit from the narration script in one call.
+
+    Put markers in the script before the word where something should happen:
+      [image: name-or-path]  photo with a slow pan-and-zoom, until the next visual
+      [video: name-or-path]  video cutaway, until the next visual
+      [end]                  back to the main footage
+      [chapter: 1963]        small chapter label for `chapter_seconds`
+      [title: Big title]     large centred title for 4 s
+    Lines starting with # are ignored. Names are looked up inside `assets_dir`. The script is
+    matched to the transcript of `source` (transcribed first if needed), so every marker lands
+    on its word and stays in sync after cuts. Visuals cross-dissolve (`dissolve` seconds).
+    `style` (see the style tool) and `music` are applied in the same version, and captions use
+    the script's spelling where the transcript misheard words. Running it again replaces the
+    previous script-made steps.
+    """
+    p = _open(project)
+    if bool(script) == bool(script_file):
+        raise ProjectError("Give either script (the text) or script_file.")
+    text = script or paths.resolve(script_file, must_exist=True).read_text(encoding="utf-8")
+    if chapter_style not in ops.get("text").presets:
+        raise ProjectError(f"chapter_style must be one of {', '.join(ops.get('text').presets)}.")
+
+    def work(job: Job) -> str:
+        if not analysis.words(p, source):
+            analysis.transcript(p, source, transcribe_model, None, progress=lambda f: job.report(0.9 * f))
+        _, msg = script_mod.apply(p, text, source, assets_dir, style, music, overrides, dissolve=dissolve,
+                                  chapter_seconds=chapter_seconds, chapter_style=chapter_style,
+                                  motion_amount=motion_amount)
+        return msg + "\n" + _timeline_text(p, None)
+
+    job = JOBS.start("build_from_script", f"script for {p.data.name}", work)
+    return _wait(job, wait_seconds)
+
+
+@mcp.tool()
 def history(project: str, restore: int | None = None) -> str:
     """List recipe versions, or restore an earlier one (restoring saves a new version, so it can be undone too)."""
     p = _open(project)
@@ -391,7 +460,7 @@ def history(project: str, restore: int | None = None) -> str:
 
 @mcp.tool()
 def render(project: str, preset: str = "preview", version: int | None = None,
-           encoder: str = "auto", wait_seconds: float = 30) -> str:
+           encoder: str = "auto", wait_seconds: float = 120) -> str:
     """Render the current (or a given) version to a video file in the project's renders folder.
 
     Presets: preview (fast, up to 480p, use first), preview_vertical, youtube_1080p, youtube_4k,
@@ -410,7 +479,7 @@ def render(project: str, preset: str = "preview", version: int | None = None,
 
 
 @mcp.tool()
-def get_job(job_id: str | None = None, wait_seconds: float = 0, cancel: bool = False) -> str:
+def get_job(job_id: str | None = None, wait_seconds: float = 120, cancel: bool = False) -> str:
     """Check a background job (render or analysis), optionally waiting up to `wait_seconds` for it.
 
     Without job_id, lists recent jobs. cancel=True stops the job.
