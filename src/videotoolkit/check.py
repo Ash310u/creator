@@ -24,6 +24,7 @@ CLIP_MARGIN = 0.04  # a cut this far inside a word counts as clipping it
 class Finding:
     level: str  # "problem" or "note"
     text: str
+    time: float | None = None  # output time it happens at, if it has one
 
 
 def check_edit(project: Project, version: int | None = None, preset: str | None = None) -> list[Finding]:
@@ -42,7 +43,7 @@ def check_edit(project: Project, version: int | None = None, preset: str | None 
         for _, edge, out_t in edges:
             for w, ws, we in words_by_source.get(seg.source, []):
                 if ws + CLIP_MARGIN < edge < we - CLIP_MARGIN:
-                    found.append(Finding("problem", f"Cut at {out_t:.2f}s (source {seg.source} {edge:.2f}s) clips the word '{w}'."))
+                    found.append(Finding("problem", f"Cut at {out_t:.2f}s (source {seg.source} {edge:.2f}s) clips the word '{w}'.", out_t))
     if not any(words_by_source.values()):
         found.append(Finding("note", "No transcript, so cuts were not checked for clipped words."))
 
@@ -51,7 +52,8 @@ def check_edit(project: Project, version: int | None = None, preset: str | None 
     for i, seg in enumerate(tl.segments):
         if i > 0 and not seg.joined:
             if run_len < FLASH and run_start > 0:
-                found.append(Finding("problem", f"Very short shot ({run_len:.2f}s) at {tl.segments[run_start].out_start:.2f}s looks like a glitch."))
+                found.append(Finding("problem", f"Very short shot ({run_len:.2f}s) at {tl.segments[run_start].out_start:.2f}s looks like a glitch.",
+                                     tl.segments[run_start].out_start))
             run_start, run_len = i, 0.0
         run_len += seg.out_duration
 
@@ -97,11 +99,11 @@ def check_render(project: Project, path: Path, target_lufs: float | None, true_p
     for a, b in ((float(x), float(y)) for x, y in _BLACK.findall(err)):
         if b <= fade_in or a >= fade_out_start:
             continue  # an intended fade
-        found.append(Finding("problem", f"Black video from {a:.2f}s to {b:.2f}s."))
+        found.append(Finding("problem", f"Black video from {a:.2f}s to {b:.2f}s.", (a + b) / 2))
     starts = [float(x) for x in _FREEZE_START.findall(err)]
     ends = [float(x) for x in _FREEZE_END.findall(err)] + [info.duration]
     for a, b in zip(starts, ends, strict=False):
-        found.append(Finding("note", f"Picture doesn't change from {a:.2f}s to {b:.2f}s (fine for a still or a slide; otherwise check)."))
+        found.append(Finding("note", f"Picture doesn't change from {a:.2f}s to {b:.2f}s (fine for a still or a slide; otherwise check).", a))
 
     if info.has_audio:
         err = ffmpeg.run(["-i", str(path), "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]).stderr
@@ -127,6 +129,11 @@ def report(findings: list[Finding]) -> str:
 
 
 def run(project: Project, render_path: str | None = None, version: int | None = None, preset: str | None = None) -> str:
+    return report(findings_for(project, render_path, version, preset))
+
+
+def findings_for(project: Project, render_path: str | None = None, version: int | None = None,
+                 preset: str | None = None) -> list[Finding]:
     findings: list[Finding] = []
     if render_path:
         path = project.render_file(render_path)
@@ -141,4 +148,4 @@ def run(project: Project, render_path: str | None = None, version: int | None = 
         peak = loud["true_peak"] if loud else -1.0
         findings += check_render(project, path, target, peak, tl.effects.get("fade"))
     findings += check_edit(project, version, preset)
-    return report(findings)
+    return findings
