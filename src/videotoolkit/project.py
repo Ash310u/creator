@@ -44,6 +44,7 @@ class Step(BaseModel):
     op: str
     params: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True
+    group: str | None = None  # set by tools that add many steps at once (e.g. 'script', 'style'), so they can be replaced together
 
 
 class Version(BaseModel):

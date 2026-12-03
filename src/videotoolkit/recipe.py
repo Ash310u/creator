@@ -116,7 +116,7 @@ def describe_version(version: Version) -> str:
     if not version.steps:
         lines.append("  (no steps: plays all sources in full)")
     for s in version.steps:
-        flag = "" if s.enabled else " [disabled]"
+        flag = ("" if s.enabled else " [disabled]") + (f" [{s.group}]" if s.group else "")
         params = ", ".join(f"{k}={_short(v)}" for k, v in s.params.items())
         lines.append(f"  {s.id} {s.op}{flag}: {params}")
     return "\n".join(lines)
