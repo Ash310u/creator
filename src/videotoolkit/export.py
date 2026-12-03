@@ -12,7 +12,7 @@ from pathlib import Path
 
 import opentimelineio as otio
 
-from . import captions, media, timeline
+from . import captions, media, stills, timeline
 from .project import Project, ProjectError
 
 FORMATS = {
@@ -66,8 +66,9 @@ def build(project: Project, version: int | None = None) -> tuple[otio.schema.Tim
         used = track.duration().to_seconds() if len(track) else 0.0
         if at > used:
             track.append(otio.schema.Gap(source_range=otio.opentime.TimeRange(duration=_rt(at - used, rate))))
-        info = media.inspect(path)
-        track.append(otio.schema.Clip(name=Path(path).stem, media_reference=_ref(path, info.duration, rate),
+        # A still image has no length of its own; editors hold it for as long as it is used.
+        avail = start + dur if stills.is_image(path) else media.inspect(path).duration
+        track.append(otio.schema.Clip(name=Path(path).stem, media_reference=_ref(path, avail, rate),
                                       source_range=otio.opentime.TimeRange(_rt(start, rate), _rt(dur, rate))))
 
     brolls = sorted(
@@ -93,6 +94,8 @@ def build(project: Project, version: int | None = None) -> tuple[otio.schema.Tim
         dropped.append("music looping (the music clip is placed once)")
     if music and music["duck"]:
         dropped.append("music ducking")
+    if any(stills.is_image(b["path"]) for _, b in brolls):
+        dropped.append("pan-and-zoom on photos (they are placed as still images)")
     return out, dropped
 
 

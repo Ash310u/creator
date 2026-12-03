@@ -195,7 +195,8 @@ class ImageParams(Params):
 
 
 class BrollParams(Params):
-    path: str = Field(..., description="Video file to cut away to. Its audio is not used; the main audio continues.")
+    path: str = Field(..., description="Video or still image to cut away to. Its audio is not used; the main audio continues. "
+                      "Images get a slow pan-and-zoom (see 'motion').")
     source: str = Field("A", description="Source the cutaway is attached to.")
     at: float = Field(..., ge=0, description="Source time (seconds) where the cutaway starts, so it stays with that moment after other edits.")
     duration: float = Field(3, ge=0.2, le=120, description="Length of the cutaway (seconds), unless 'until' is given.")
@@ -204,6 +205,12 @@ class BrollParams(Params):
     clip_start: float = Field(0, ge=0, description="Where to start inside the B-roll file (seconds).")
     fit: Literal["crop", "pad"] = Field("crop", description="crop = fill the frame; pad = show all of it with bars.")
     fade: float = Field(0, ge=0, le=2, description="Dissolve in and out (seconds). Overlap two B-roll clips by this much for a cross-dissolve.")
+    motion: Literal["auto", "none", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down"] = Field(
+        "auto", description="Images only: the slow camera move. auto = zoom in or out, alternating between images.")
+    motion_amount: float = Field(0.15, ge=0, le=0.6, description="Images only: size of the move (0.15 = 15% zoom).")
+    focus: Literal["face", "center"] = Field("face", description="Images only: aim the move at the largest face, or the centre.")
+    focus_x: float | None = Field(None, ge=0, le=1, description="Images only: aim at this horizontal point instead (0 = left, 1 = right).")
+    focus_y: float | None = Field(None, ge=0, le=1, description="Images only: aim at this vertical point instead (0 = top, 1 = bottom).")
 
 
 TRANSITIONS = ["fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
