@@ -86,7 +86,16 @@ _FREEZE_START = re.compile(r"freeze_start: ([\d.]+)")
 _FREEZE_END = re.compile(r"freeze_end: ([\d.]+)")
 
 
-def check_render(project: Project, path: Path, target_lufs: float | None, true_peak: float, fades: dict | None) -> list[Finding]:
+def _silent_source(project: Project, sid: str) -> bool:
+    """A source with no sound, such as a title or end card: dark frames there are designed, not a fault."""
+    src = project.source(sid)
+    if not src.info.has_audio:
+        return True
+    return sum(b - a for a, b in analysis.silences(project, sid)) >= 0.95 * src.info.duration
+
+
+def check_render(project: Project, path: Path, target_lufs: float | None, true_peak: float, fades: dict | None,
+                 tl: timeline.Timeline | None = None) -> list[Finding]:
     found: list[Finding] = []
     info = media.inspect(path)
     found += [Finding("problem", w) for w in render.sync_warnings(path, timeline.output_fps(project))]
@@ -99,6 +108,10 @@ def check_render(project: Project, path: Path, target_lufs: float | None, true_p
     for a, b in ((float(x), float(y)) for x, y in _BLACK.findall(err)):
         if b <= fade_in or a >= fade_out_start:
             continue  # an intended fade
+        where = tl.map_output((a + b) / 2) if tl else None
+        if where and _silent_source(project, where[0]):
+            found.append(Finding("note", f"Dark picture from {a:.2f}s to {b:.2f}s, from the silent clip {where[0]} (a card or title?).", a))
+            continue
         found.append(Finding("problem", f"Black video from {a:.2f}s to {b:.2f}s.", (a + b) / 2))
     starts = [float(x) for x in _FREEZE_START.findall(err)]
     ends = [float(x) for x in _FREEZE_END.findall(err)] + [info.duration]
@@ -146,6 +159,6 @@ def findings_for(project: Project, render_path: str | None = None, version: int 
         p = render.PRESETS.get(preset or "", None)
         target = loud["target_lufs"] if loud else (p.loudness if p else None)
         peak = loud["true_peak"] if loud else -1.0
-        findings += check_render(project, path, target, peak, tl.effects.get("fade"))
+        findings += check_render(project, path, target, peak, tl.effects.get("fade"), tl)
     findings += check_edit(project, version, preset)
     return findings

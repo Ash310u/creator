@@ -491,7 +491,7 @@ def render(project: str, preset: str = "preview", version: int | None = None,
 def create_asset(kind: str, text: str | None = None, script_file: str | None = None, out: str | None = None,
                  voice: str = "bm_george", speed: float = 1.0, lang: str = "en-gb", as_video: bool = True,
                  duration: float = 60.0, mood: str = "calm", title: str = "", subtitle: str = "", small: str = "",
-                 size: list[int] | None = None, background: str = "#000000", image: str | None = None,
+                 size: list[int] | None = None, background: str | None = None, image: str | None = None,
                  add_to_project: str | None = None, wait_seconds: float = 300) -> str:
     """Make raw material in one call. Files go to ./assets unless `out` is given; nothing is overwritten.
 
@@ -503,7 +503,8 @@ def create_asset(kind: str, text: str | None = None, script_file: str | None = N
     - kind='music_bed': an original score, free to use, `duration` seconds, mood calm, uplifting,
       tense or warm. Use it as the music of a style or edit.
     - kind='end_card': a still card video with `title`, `subtitle` and `small` print (credits),
-      `duration` seconds, optional blurred `image` behind. Silent, so it can be the last source.
+      `duration` seconds, on `background` (default dark navy) or a blurred `image`. Silent, so it can
+      be the last source; pause removal keeps silent clips whole.
     `size` is [width, height] (default 1920x1080). `add_to_project` adds the result as a new source.
     """
     w, h = (size or [1920, 1080])[:2]
@@ -514,7 +515,7 @@ def create_asset(kind: str, text: str | None = None, script_file: str | None = N
                 raise ProjectError("Give either text or script_file.")
             body = text or paths.resolve(script_file, must_exist=True).read_text(encoding="utf-8")
             path, secs = assets_mod.narrate(body, out, voice, speed, lang, as_video=as_video, size=(w, h),
-                                            background=background, progress=job.report)
+                                            background=background or "#000000", progress=job.report)
             msg = f"Narration: {path} ({secs:.1f}s, voice {voice}). Synthetic voice: disclose it when publishing."
         elif kind == "music_bed":
             path = assets_mod.music_bed(duration, mood, out)
@@ -522,7 +523,8 @@ def create_asset(kind: str, text: str | None = None, script_file: str | None = N
         elif kind == "end_card":
             if not title:
                 raise ProjectError("end_card needs a title.")
-            path = assets_mod.end_card(title, subtitle, small, duration, (w, h), background, image=image, out=out)
+            path = assets_mod.end_card(title, subtitle, small, duration, (w, h), background or assets_mod.CARD_BACKGROUND,
+                                       image=image, out=out)
             msg = f"End card: {path} ({duration:g}s, silent)."
         else:
             raise ProjectError("kind must be 'narrate', 'music_bed' or 'end_card'.")

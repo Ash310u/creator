@@ -214,11 +214,14 @@ def _kept_ranges(project: Project, sid: str, steps, warnings: list[str]) -> list
                 removals.append((a, b))
         elif step.op == "remove_silence" and p["source"] in ("all", sid):
             pad = p["padding"]
+            found = analysis.silences(project, sid, p["threshold_db"], p["min_silence"])
+            if p["source"] == "all" and sum(b - a for a, b in found) >= 0.95 * src.info.duration:
+                continue  # a silent clip such as an end card or title: keep it whole
             if words is None:
                 words = analysis.words(project, sid)
             # Quiet starts and ends of words can measure as silence: never cut into a spoken word.
             spoken = [(ws - WORD_GUARD, we + WORD_GUARD) for _, ws, we in words or []]
-            for a, b in analysis.silences(project, sid, p["threshold_db"], p["min_silence"]):
+            for a, b in found:
                 a2 = a + pad if a > 0.01 else a  # no padding needed at the very start
                 b2 = b - pad if b < src.info.duration - 0.01 else b  # ...or at the very end
                 if b2 > a2:

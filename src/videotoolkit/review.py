@@ -75,7 +75,7 @@ def run(project: Project, preset: str = "preview", version: int | None = None, f
     tl = timeline.compile_version(project, project.load_version(res.version))
     loud = tl.effects.get("loudness")
     found = check.check_render(project, Path(res.path), loud["target_lufs"] if loud else render.PRESETS[preset].loudness,
-                               loud["true_peak"] if loud else -1.0, tl.effects.get("fade"))
+                               loud["true_peak"] if loud else -1.0, tl.effects.get("fade"), tl)
     found += check.check_edit(project, res.version, target)
     problems = [f for f in found if f.level == "problem"]
     notes = [f for f in found if f.level == "note"]
@@ -101,7 +101,7 @@ def run(project: Project, preset: str = "preview", version: int | None = None, f
                 final = render.render(project, name, res.version, encoder, progress=part(k))
                 loud_found = [f for f in check.check_render(project, Path(final.path),
                                                             loud["target_lufs"] if loud else render.PRESETS[name].loudness,
-                                                            loud["true_peak"] if loud else -1.0, tl.effects.get("fade"))
+                                                            loud["true_peak"] if loud else -1.0, tl.effects.get("fade"), tl)
                               if f.level == "problem"]
                 status = "OK" if not loud_found else "; ".join(f.text for f in loud_found)
                 lines.append(f"Final '{name}': {final.path} ({final.width}x{final.height}, {final.duration:.1f}s) - {status}")
