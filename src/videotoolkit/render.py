@@ -19,7 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from . import captions, faces, ffmpeg, media, ops, timeline
+from . import captions, faces, ffmpeg, media, ops, stills, timeline
 from .project import Project, ProjectError
 
 FADE = 0.012  # seconds of audio fade at every cut, to avoid clicks
@@ -400,7 +400,15 @@ def build_graph(plan: Plan, audio_only: bool = False, measured: dict[str, Any] |
                 else:
                     plan.warnings.append(f"B-roll {Path(b['path']).name}: nothing of its source is kept before 'until', so it uses duration {dur:g}s.")
             dur = min(dur, total - at)
-            bi = g.input(b["path"], "-ss", f"{b['clip_start']:.3f}", "-t", f"{dur + 0.5:.3f}")
+            if stills.is_image(b["path"]):
+                fx, fy = b.get("focus_x"), b.get("focus_y")
+                clip = stills.make_clip(project, b["path"], (cw, ch), dur + 0.5, float(plan.tl.fps),
+                                        b.get("motion", "auto"), b.get("motion_amount", 0.15), b.get("focus", "face"),
+                                        (fx if fx is not None else 0.5, fy if fy is not None else 0.5)
+                                        if fx is not None or fy is not None else None)
+                bi = g.input(str(clip))
+            else:
+                bi = g.input(b["path"], "-ss", f"{b['clip_start']:.3f}", "-t", f"{dur + 0.5:.3f}")
             fit = (f"scale={cw}:{ch}:force_original_aspect_ratio=increase,crop={cw}:{ch}" if b["fit"] == "crop"
                    else f"scale={cw}:{ch}:force_original_aspect_ratio=decrease,pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2")
             bl, nv = g.label("br"), g.label("bo")
