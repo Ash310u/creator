@@ -9,7 +9,8 @@ from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 EXPECTED = {"setup_check", "project_open", "analyze", "transcript", "search", "frames", "list_options",
-            "get_recipe", "edit", "history", "render", "get_job"}
+            "get_recipe", "edit", "history", "render", "get_job", "review", "project_status", "style",
+            "build_from_script"}
 
 
 @pytest.mark.slow
@@ -34,6 +35,10 @@ def test_server_over_stdio(workdir):
 
             sheet = await session.call_tool("frames", {"project": project})
             assert [c.type for c in sheet.content] == ["text", "image"]
+
+            reviewed = await session.call_tool("review", {"project": project, "encoder": "cpu"})
+            assert [c.type for c in reviewed.content] == ["text", "image"], reviewed.content[0].text
+            assert "Version 2" in reviewed.content[0].text
 
             bad = await session.call_tool("edit", {"project": project, "based_on_version": 1,
                                                    "changes": [{"action": "remove", "step_id": "s1"}]})

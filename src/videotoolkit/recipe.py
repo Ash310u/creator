@@ -111,11 +111,19 @@ def _check_unique(others: list[Step], op_name: str, params: dict[str, Any]) -> N
             )
 
 
-def describe_version(version: Version) -> str:
+PAGE = 40
+
+
+def describe_version(version: Version, op: str | None = None, page: int = 1) -> str:
     lines = [f"Version {version.version} (based on {version.based_on}): {version.note}"]
     if not version.steps:
         lines.append("  (no steps: plays all sources in full)")
-    for s in version.steps:
+    steps = [s for s in version.steps if op is None or s.op == op]
+    pages = max(1, -(-len(steps) // PAGE))
+    page = min(max(1, page), pages)
+    if pages > 1:
+        lines.append(f"  {len(steps)} step(s), page {page} of {pages}" + (f"; call again with page={page + 1} for more" if page < pages else ""))
+    for s in steps[(page - 1) * PAGE: page * PAGE]:
         flag = ("" if s.enabled else " [disabled]") + (f" [{s.group}]" if s.group else "")
         params = ", ".join(f"{k}={_short(v)}" for k, v in s.params.items())
         lines.append(f"  {s.id} {s.op}{flag}: {params}")

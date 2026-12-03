@@ -17,7 +17,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__, analysis, ffmpeg, frames as frames_mod, ops, paths, recipe, render as render_mod, thumbs, timeline
-from . import check as check_mod, export as export_mod, script as script_mod, style as style_mod
+from . import check as check_mod, export as export_mod, review as review_mod, script as script_mod, style as style_mod, status as status_mod
 from .frames import fmt_time
 from .jobs import Job, JobManager
 from .project import Project, ProjectError
@@ -71,11 +71,17 @@ def _open(project: str) -> Project:
     return Project.open(project)
 
 
-def _wait(job: Job, seconds: float) -> str:
+def _wait(job: Job, seconds: float) -> Any:
+    """The job's result if it finishes within `seconds`, else how to check back.
+
+    Results with images (reviews) come back as [text, images...]."""
     JOBS.wait(job, min(max(seconds, 0), MAX_WAIT))
     if job.status == "done":
         result = job.result
-        return result.summary() if hasattr(result, "summary") else str(result)
+        text = result.summary() if hasattr(result, "summary") else str(result)
+        if getattr(result, "images", None):
+            return [text, *[Image(path=str(i)) for i in result.images]]
+        return text
     if job.status == "running":
         return job.status_text() + f"\nStill running. Call get_job('{job.id}') to check again."
     return job.status_text()
@@ -343,14 +349,16 @@ def _timeline_text(p: Project, version=None) -> str:
 
 
 @mcp.tool()
-def get_recipe(project: str, version: int | None = None, show_segments: bool = False) -> str:
+def get_recipe(project: str, version: int | None = None, show_segments: bool = False, op: str | None = None,
+               page: int = 1) -> str:
     """Show the edit recipe (steps and their settings) of the current or a given version.
 
+    40 steps per page; `op` shows only steps of one operation (e.g. 'broll').
     show_segments=True also lists which source ranges play, in order.
     """
     p = _open(project)
     ver = p.load_version(version)
-    text = recipe.describe_version(ver) + "\n" + _timeline_text(p, ver)
+    text = recipe.describe_version(ver, op, page) + "\n" + _timeline_text(p, ver)
     if show_segments:
         tl = timeline.compile_version(p, ver)
         t = 0.0
@@ -478,8 +486,33 @@ def render(project: str, preset: str = "preview", version: int | None = None,
     return _wait(job, wait_seconds)
 
 
+@mcp.tool(structured_output=False)
+def review(project: str, preset: str = "preview", version: int | None = None, final_presets: list[str] | None = None,
+           check_as: str | None = None, encoder: str = "auto", wait_seconds: float = 300) -> Any:
+    """Render a preview, check it and show one contact sheet, all in one call. Use this instead of
+    render + get_job + check + frames.
+
+    `preset`: preview (wide) or preview_vertical. The reply lists only problems (clipped words,
+    glitches, black frames, loudness, captions outside the safe area of `check_as`, which defaults
+    to the first final preset) and one sheet: problem moments first, then the main visual changes.
+    `final_presets` (e.g. ["youtube_1080p"] or ["shorts"]) are rendered in the same call if no
+    problems were found. Waits up to `wait_seconds` (max 300), then continues in the background.
+    """
+    p = _open(project)
+    job = JOBS.start("review", f"{preset} of version {version or p.data.current_version}",
+                     lambda j: review_mod.run(p, preset, version, final_presets, check_as, encoder, progress=j.report))
+    return _wait(job, wait_seconds)
+
+
 @mcp.tool()
-def get_job(job_id: str | None = None, wait_seconds: float = 120, cancel: bool = False) -> str:
+def project_status(project: str) -> str:
+    """A short summary of a project's state: sources, analysis done, current edit, renders and what
+    to do next. Use it to pick up work in a fresh session instead of re-reading everything."""
+    return status_mod.summary(_open(project))
+
+
+@mcp.tool(structured_output=False)
+def get_job(job_id: str | None = None, wait_seconds: float = 120, cancel: bool = False) -> Any:
     """Check a background job (render or analysis), optionally waiting up to `wait_seconds` for it.
 
     Without job_id, lists recent jobs. cancel=True stops the job.
