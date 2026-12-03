@@ -252,13 +252,37 @@ Phases 1 and 2 are done. Each later phase ends with a **measured token test** ag
 |---|---|---|
 | **1. Base** ✅ 2 Dec 2026 | Plugin, server, projects, recipe and versions, analysis, cuts, render | — |
 | **2. Editing toolkit** ✅ 2 Dec 2026 | 19 operations, `check`, `thumbnail`, timeline export | — |
-| **3. Cheap path** | `review` (5); short replies, paging and `project_status` (8); `build_from_script` (1); `still_motion` operation (3) | The Hawking documentary, remade in a **fresh session** from the same assets, takes ≤ 20 Claude steps with no improvised scripts |
-| **4. Assets and content** | `create_asset`: `narrate`, `music_bed`, `end_card` (3); `find_images` (4); researcher agent (7) | "Make a 60-second video about X" with no material and no improvised scripts takes ≤ 15 steps |
+| **3. Cheap path** ✅ built 3 Dec 2026 | `review` (5); short replies, paging and `project_status` (8); `build_from_script` (1); `still_motion` operation (3); style packs (2) brought forward | The Hawking documentary, remade in a **fresh session** from the same assets, takes ≤ 20 Claude steps with no improvised scripts |
+| **4. Assets and content** ✅ built 3 Dec 2026 | `create_asset`: `narrate`, `music_bed`, `end_card` (3); `find_images` (4); researcher agent (7) | "Make a 60-second video about X" with no material and no improvised scripts takes ≤ 15 steps |
 | **5. Video map** | Shot descriptions, OCR, sound tags, beats, embeddings, sections, video type; gpt-oss helper interface; `video_map` tool | Maps for 5 footage types are correct when checked by hand; a 2-hour outline is under 2k tokens |
 | **6. Style** | Style profiles from a reference, words or a brand kit; the compare loop and score; style packs (2) | Done-when items 1–3 pass |
 | **7. Templates and planner** | Template engine, the first 7 templates, `make_video`, `make_short` (6), fallback to Claude | Done-when items 4, 5 and 7 pass |
 | **8. Agency layer** | Client workspaces, platform presets, batches and variations, `apply_feedback`, brand checks, delivery pack | Done-when item 6 passes |
 | **9. Patterns and packaging** | Pattern log and template proposals; install and setup checks on Mac and Windows; docs | A fresh machine completes the done-when tests |
+
+### Measured result of phases 3 and 4 (3 Dec 2026)
+
+The Hawking documentary (3:11, 1080p) and Short (1:01, vertical) were made again from nothing in a **fresh `claude -p` session** using only the plugin.
+
+| | Before (this build conversation) | Fresh session with phases 3–4 |
+|---|---|---|
+| Cost | ≈ $7.70 | **$2.53** ($2.46 Opus + $0.07 Haiku researcher) |
+| Claude steps | 57 | 71 |
+| Context at the start | ~406k tokens | 33k tokens |
+| Scripts written by Claude | narration, music, pan-and-zoom, image download | none |
+| Checks | passed | passed (−14.1 / −14.2 LUFS) |
+
+- **The cost target was met; the step targets (≤ 20 and ≤ 15) were not.**
+- **Where the steps went:**
+  - `find_images`: 23 calls plus about 5 debugging steps, because a rate-limited download crashed with a hidden error.
+  - `thumbnail`: 7 calls, 2 of them errors.
+  - Tool loading (`ToolSearch`): 4 calls.
+- **Fixed in commit `2027558`:**
+  - several searches in one call;
+  - retries, with per-image failure messages;
+  - JPEG renditions instead of huge originals;
+  - thumbnails from still images.
+- **Expected next run: about 40–45 steps** (an estimate, not yet measured).
 
 Phases 3 and 4 come first because they have the biggest measured savings and reuse code we already have. The video map (phase 5) is what phases 6–8 depend on.
 
